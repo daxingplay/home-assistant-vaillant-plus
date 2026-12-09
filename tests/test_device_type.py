@@ -51,6 +51,27 @@ def test_gateway_resolves_from_platform_one():
     assert resolve_device_type(device) is VaillantDeviceType.GATEWAY
 
 
+def test_gateway_reporting_platform_zero_resolves_as_gateway():
+    """Regression for #81: a familyCONNECT VC 100p CN reporting platform 0.
+
+    Metadata as returned for the reporter's account. `platform` 0 is not
+    exclusive to vSMART, so the explicit verbose name has to win.
+    """
+    device = _device(
+        platform=0,
+        product_id=81,
+        product_name="familyCONNECT",
+        product_verbose_name="WiFiGateway",
+    )
+    assert resolve_device_type(device) is VaillantDeviceType.GATEWAY
+
+
+def test_gateway_resolves_from_platform_one_without_verbose_name():
+    """`platform` 1 alone still identifies a gateway."""
+    device = _device(platform=1, product_id=81, product_verbose_name=None)
+    assert resolve_device_type(device) is VaillantDeviceType.GATEWAY
+
+
 def test_gateway_resolves_from_verbose_name_without_platform():
     """Fallback for a response that omits platform entirely."""
     device = _device(product_id=81, product_verbose_name="WiFiGateway")
