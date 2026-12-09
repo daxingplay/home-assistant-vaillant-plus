@@ -346,6 +346,20 @@ async def test_gateway_climate_does_not_wait_for_heating_enable(
     assert added[0].hvac_mode is None
 
 
+async def test_gateway_reporting_platform_zero_gets_gateway_climate(
+    hass, device_api_client
+):
+    """#81: a familyCONNECT VC 100p CN reporting platform 0 is still a gateway,
+    so it controls the flow temperature rather than a room temperature."""
+    device_api_client._device.product_verbose_name = "WiFiGateway"
+    added = await _setup_climate(hass, device_api_client, platform=0)
+
+    await _connect(hass, device_api_client, {"Flow_Temperature_Setpoint": 45})
+
+    assert len(added) == 1
+    assert isinstance(added[0], VaillantGatewayClimate)
+
+
 async def test_vsmart_climate_waits_for_a_heating_state(hass, device_api_client):
     """Unrecognised devices fall back to vSMART, so it still needs evidence."""
     added = await _setup_climate(hass, device_api_client, platform=0)

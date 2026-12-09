@@ -21,13 +21,15 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
-# `verboseName` for a gateway. Only used when the cloud omits `platform`,
-# which no observed response does - see `resolve_device_type`.
+# `verboseName` for a gateway. This is the explicit signal and is checked
+# first: `platform` alone does not separate the families (see below).
 _GATEWAY_VERBOSE_NAME = "WiFiGateway"
 
 # Observed values of the `platform` field, which is a family flag rather than
-# a per-SKU identifier: a vSMART (productId 75) reports 0, a gateway
-# (productId 81) reports 1.
+# a per-SKU identifier: a vSMART (productId 75) reports 0, and a gateway
+# (productId 81) usually reports 1. It is not exclusive, though: a
+# familyCONNECT VC 100p CN has been seen reporting 0 (#81), so 0 only means
+# vSMART once the verbose name has ruled out a gateway.
 _PLATFORM_VSMART = 0
 _PLATFORM_GATEWAY = 1
 
@@ -53,21 +55,17 @@ def resolve_device_type(device: Any) -> VaillantDeviceType:
     """
     platform = getattr(device, "platform", None)
 
-    if platform == _PLATFORM_GATEWAY:
+    # The verbose name names the family outright, so it wins over `platform`,
+    # which some gateways report as 0 like a vSMART (#81). `platform` 1 still
+    # identifies a gateway on its own, for a response without a verbose name.
+    if (
+        getattr(device, "product_verbose_name", None) == _GATEWAY_VERBOSE_NAME
+        or platform == _PLATFORM_GATEWAY
+    ):
         return VaillantDeviceType.GATEWAY
 
     if platform == _PLATFORM_VSMART:
         return VaillantDeviceType.VSMART
-
-    # `platform` is the reliable signal and every observed response carries
-    # it. Fall back to the verbose name only if a response ever omits it.
-    if getattr(device, "product_verbose_name", None) == _GATEWAY_VERBOSE_NAME:
-        _LOGGER.debug(
-            "Device %s has no platform field; resolved as a gateway by its"
-            " verbose name",
-            getattr(device, "id", None),
-        )
-        return VaillantDeviceType.GATEWAY
 
     _LOGGER.warning(
         "Unrecognised Vaillant product family, treating it as a vSMART"
