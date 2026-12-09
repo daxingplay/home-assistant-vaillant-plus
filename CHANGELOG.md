@@ -1,6 +1,9 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.0.1 (2026-12-09)
+* [#81](https://github.com/daxingplay/home-assistant-vaillant-plus/issues/81) **A familyCONNECT gateway that reports itself like a vSMART is now set up as a gateway.** Some familyCONNECT VC 100p CN gateways report `platform` 0, the value a vSMART thermostat reports, so they got room temperature controls instead of the central heating flow temperature controls. The device's `WiFiGateway` verbose name is now checked first. Nothing changes for vSMART thermostats, or for gateways that were already recognised.
+
 ## v2.0.0 (2026-11-22)
 * **First stable release of 2.0.** It contains everything from [v2.0.0-beta.1](#v200-beta1-2026-11-21) and [v2.0.0-beta.2](#v200-beta2-2026-11-22) below, with no changes since beta.2. **Read v2.0.0-beta.1 before upgrading from v1.5.1:** the climate and water heater entities are renamed (entity ids do not change), familyCONNECT gateways get central heating control, and vSMART owners see changes too.
 * Verified on a vSMART Pro by the maintainer, and on a familyCONNECT VC 100p CN with a turboTEC plus by [@Archie87](https://github.com/Archie87) (#62).
