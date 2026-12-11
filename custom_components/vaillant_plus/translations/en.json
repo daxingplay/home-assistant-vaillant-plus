@@ -270,6 +270,9 @@
         "number": {
             "indoor_temperature_setting": {
                 "name": "Indoor temperature setting"
+            },
+            "max_flow_temperature": {
+                "name": "Maximum flow temperature"
             }
         }
     }
