@@ -13,6 +13,8 @@ from homeassistant.helpers.dispatcher import (
 )
 from vaillant_plus_cn_api import (
     EVT_DEVICE_ATTR_UPDATE,
+    JOB_STATUS_ACTIVE,
+    JOB_TYPE_CH,
     Device,
     InvalidAuthError,
     RequestError,
@@ -28,11 +30,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # hass.data key for the per-account login state shared by config entries.
 TOKEN_REFRESH = "vaillant_plus_token_refresh"
-
-# The weekly central heating schedule (定时模式) is not a device attribute: it
-# is a "job" kept and run by the cloud (#84).
-SCHEDULE_TYPE_CH = "CH"
-SCHEDULE_STATUS_ACTIVE = "Active"
 
 
 class _TokenRefresh:
@@ -302,10 +299,10 @@ class VaillantClient:
 
         mac = self._device.mac
         jobs = await self._call_schedule_api(
-            lambda: self._api_client.get_job_list(mac, job_type=SCHEDULE_TYPE_CH)
+            lambda: self._api_client.get_job_list(mac, job_type=JOB_TYPE_CH)
         )
         for job in jobs:
-            if job.get("type") in (None, SCHEDULE_TYPE_CH):
+            if job.get("type") == JOB_TYPE_CH:
                 return job
         return None
 
@@ -327,7 +324,7 @@ class VaillantClient:
         job_id = job["id"]
         await self._call_schedule_api(
             lambda: self._api_client.update_job_status(
-                job_id, status=SCHEDULE_STATUS_ACTIVE, execute=True
+                job_id, status=JOB_STATUS_ACTIVE, execute=True
             )
         )
 

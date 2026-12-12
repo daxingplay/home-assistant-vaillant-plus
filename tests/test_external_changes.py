@@ -179,11 +179,9 @@ async def test_gateway_schedule_mode_end_to_end(hass: HomeAssistant):
     with patch(
         "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
         AsyncMock(return_value=[{"id": 77, "type": "CH", "status": "Suspend"}]),
-        create=True,
     ) as get_job_list, patch(
         "vaillant_plus_cn_api.VaillantApiClient.update_job_status",
         AsyncMock(),
-        create=True,
     ) as update_job_status:
         await hass.services.async_call(
             "climate",

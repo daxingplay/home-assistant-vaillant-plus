@@ -223,7 +223,8 @@ async def test_client_reuses_the_stored_token(hass, device_api_client):
     [
         ([{"id": 42, "type": "CH", "status": "Suspend"}], 42),
         ([{"id": 99, "type": "DHW"}, {"id": 42, "type": "CH"}], 42),
-        ([{"id": 42, "status": "Suspend"}], 42),
+        ([{"id": 10, "status": "Suspend"}, {"id": 42, "type": "CH"}], 42),
+        ([{"id": 42, "status": "Suspend"}], None),
         ([{"id": 99, "type": "DHW"}], None),
         ([], None),
     ],
