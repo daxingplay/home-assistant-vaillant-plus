@@ -168,3 +168,39 @@ async def test_gateway_entities_show_their_own_names_and_the_dhw_target(
     key = f"component.{DOMAIN}.entity.water_heater.domestic_hot_water.state"
     assert states[f"{key}.on"] == "开启"
     assert states[f"{key}.off"] == "关闭"
+
+
+async def test_gateway_schedule_mode_end_to_end(hass: HomeAssistant):
+    """Switching to AUTO activates the cloud schedule and follows cloud pushes (#84)."""
+    from unittest.mock import AsyncMock
+
+    ids, push = await _set_up_gateway(hass)
+
+    with patch(
+        "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
+        AsyncMock(return_value=[{"id": 77, "type": "CH", "status": "Suspend"}]),
+    ) as get_job_list, patch(
+        "vaillant_plus_cn_api.VaillantApiClient.update_job_status",
+        AsyncMock(),
+    ) as update_job_status:
+        await hass.services.async_call(
+            "climate",
+            "set_hvac_mode",
+            {"entity_id": ids["climate"], "hvac_mode": "auto"},
+            blocking=True,
+        )
+
+    get_job_list.assert_awaited_once_with(GATEWAY.mac, job_type="CH")
+    update_job_status.assert_awaited_once_with(77, status="Active", execute=True)
+    assert hass.states.get(ids["climate"]).state == "auto"
+
+    # The cloud then pushes Mode_Setting_CH and the current period's Heating_Enable.
+    await push({"Mode_Setting_CH": "timingbycloud"})
+    await push({"Heating_Enable": 0})
+    climate = hass.states.get(ids["climate"])
+    assert climate.state == "auto"
+    assert climate.attributes["hvac_action"] == "off"
+
+    # Switching back to constant-temperature mode in the app reaches HA.
+    await push({"Mode_Setting_CH": "Cruising", "Heating_Enable": 1})
+    assert hass.states.get(ids["climate"]).state == "heat"
