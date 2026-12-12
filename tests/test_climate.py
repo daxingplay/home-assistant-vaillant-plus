@@ -547,3 +547,144 @@ async def test_gateway_setpoint_moves_in_half_degrees(hass, device_api_client):
     climate = VaillantGatewayClimate(device_api_client)
 
     assert climate.target_temperature_step == 0.5
+
+
+async def test_gateway_offers_auto_mode_and_vsmart_does_not(hass, device_api_client):
+    """Only familyCONNECT gateways expose the cloud weekly schedule as AUTO (#84)."""
+    gateway = VaillantGatewayClimate(device_api_client)
+    vsmart = VaillantVSmartClimate(device_api_client)
+
+    assert gateway.hvac_modes == [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
+    assert HVACMode.AUTO not in vsmart.hvac_modes
+
+
+@pytest.mark.parametrize(
+    ("heating_enable", "burn_status", "expected_action"),
+    [
+        (1, 4, HVACAction.HEATING),  # active schedule slot, burner firing
+        (1, 8, HVACAction.IDLE),  # active schedule slot, burner idle
+        (0, 0, HVACAction.OFF),  # scheduled off period
+        (None, None, HVACAction.IDLE),  # before Heating_Enable arrives
+    ],
+)
+async def test_gateway_reports_auto_while_timingbycloud(
+    hass, device_api_client, heating_enable, burn_status, expected_action
+):
+    """During a scheduled off period Heating_Enable is 0, yet the mode stays AUTO."""
+    attrs = {
+        **GATEWAY_ATTRS,
+        "Mode_Setting_CH": "timingbycloud",
+    }
+    if heating_enable is None:
+        attrs.pop("Heating_Enable")
+    else:
+        attrs["Heating_Enable"] = heating_enable
+    if burn_status is not None:
+        attrs["burn_status"] = burn_status
+
+    device_api_client._device_attrs = attrs
+    climate = VaillantGatewayClimate(device_api_client)
+
+    assert climate.hvac_mode == HVACMode.AUTO
+    assert climate.hvac_action == expected_action
+
+
+async def test_gateway_set_auto_activates_cloud_schedule(hass, device_api_client):
+    """Switching back to AUTO calls updateStatus instead of writing Mode_Setting_CH (#84)."""
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.activate_heating_schedule"
+    ) as activate, patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device"
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.AUTO)
+
+    activate.assert_awaited_once_with()
+    control.assert_not_called()
+    assert climate.hvac_mode == HVACMode.AUTO
+    assert device_api_client.device_attrs["Mode_Setting_CH"] == "timingbycloud"
+
+
+async def test_gateway_set_auto_failure_keeps_previous_mode(hass, device_api_client):
+    """If activating the schedule fails, the mode does not change optimistically."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.activate_heating_schedule",
+        side_effect=HomeAssistantError("No schedule"),
+    ), pytest.raises(HomeAssistantError):
+        await climate.async_set_hvac_mode(HVACMode.AUTO)
+
+    assert climate.hvac_mode == HVACMode.HEAT
+    assert device_api_client.device_attrs["Mode_Setting_CH"] == "Cruising"
+
+
+@pytest.mark.parametrize("heating_enable", [1, 0])
+async def test_gateway_turning_off_from_auto_suspends_schedule(
+    hass, device_api_client, heating_enable
+):
+    """Turning off from AUTO writes Cruising so the cloud suspends the schedule."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "Mode_Setting_CH": "timingbycloud",
+        "Heating_Enable": heating_enable,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+    assert climate.hvac_mode == HVACMode.AUTO
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.OFF)
+
+    control.assert_awaited_once_with(
+        {"Heating_Enable": False, "Mode_Setting_CH": "Cruising"}
+    )
+    assert climate.hvac_mode == HVACMode.OFF
+    assert climate.hvac_action == HVACAction.OFF
+
+
+async def test_gateway_turning_off_from_cruising_writes_only_heating_enable(
+    hass, device_api_client
+):
+    """When already in Cruising, turning off sends Heating_Enable alone."""
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.OFF)
+
+    control.assert_awaited_once_with({"Heating_Enable": False})
+    assert climate.hvac_mode == HVACMode.OFF
+
+
+async def test_gateway_switching_from_auto_to_heat_writes_cruising(
+    hass, device_api_client
+):
+    """Switching from AUTO to HEAT writes Cruising, suspending the schedule."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "Mode_Setting_CH": "timingbycloud",
+        "Heating_Enable": 0,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.HEAT)
+
+    control.assert_awaited_once_with(
+        {"Heating_Enable": True, "Mode_Setting_CH": "Cruising"}
+    )
+    assert climate.hvac_mode == HVACMode.HEAT

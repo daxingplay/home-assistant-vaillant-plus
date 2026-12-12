@@ -36,7 +36,11 @@ BASE_FEATURES = (
     | ClimateEntityFeature.TURN_OFF
 )
 SUPPORTED_HVAC_MODES = [HVACMode.HEAT, HVACMode.OFF]
+GATEWAY_HVAC_MODES = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
 SUPPORTED_PRESET_MODES = [PRESET_COMFORT]
+
+MODE_SETTING_CRUISING = "Cruising"
+MODE_SETTING_TIMING = "timingbycloud"
 
 # `burn_status` while the burner fires for central heating: Vaillant status
 # code S.4. Hot water (S.14), pump/fan overrun and anti-cycling are not.
@@ -206,7 +210,7 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
             # Both families report Mode_Setting_CH: "Cruising", so both get it.
             await self.send_commands({
                 "Heating_Enable": True,
-                "Mode_Setting_CH": "Cruising",
+                "Mode_Setting_CH": MODE_SETTING_CRUISING,
             })
             self._mirror_heating_enable(True)
 
@@ -304,6 +308,57 @@ class VaillantGatewayClimate(VaillantClimate):
     # entity then shows no current temperature rather than the wrong one.
     # The room reading stays available as its own sensor.
     _temperature_attrs = ("Flow_temperature",)
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Return the list of available HVAC operation modes."""
+
+        return GATEWAY_HVAC_MODES
+
+    @property
+    def hvac_mode(self) -> HVACMode | None:
+        """Return the currently selected HVAC operation mode.
+
+        While the cloud schedule is running (`timingbycloud`), the gateway is
+        in AUTO even during an off period (`Heating_Enable == 0`); `hvac_action`
+        still reflects whether heating is currently enabled or firing.
+        """
+        if self.get_device_attr("Mode_Setting_CH") == MODE_SETTING_TIMING:
+            return HVACMode.AUTO
+
+        return super().hvac_mode
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Select a new HVAC operation mode.
+
+        Switching back to the weekly schedule (定时模式) cannot be done by
+        writing `Mode_Setting_CH: "timingbycloud"` alone: switching away
+        suspends the cloud job, and only `/app/job/updateStatus` resumes it
+        (#84). The cloud then pushes `Mode_Setting_CH` and the current period's
+        `Heating_Enable` itself.
+        """
+        if hvac_mode == HVACMode.AUTO:
+            _LOGGER.debug("Activating cloud heating schedule for HVACMode.AUTO")
+            await self._client.activate_heating_schedule()
+            self.set_optimistic_value("Mode_Setting_CH", MODE_SETTING_TIMING)
+            return
+
+        if (
+            hvac_mode == HVACMode.OFF
+            and self.get_device_attr("Mode_Setting_CH") == MODE_SETTING_TIMING
+        ):
+            _LOGGER.debug("Setting HVAC mode to OFF and suspending cloud schedule")
+            # Writing "Cruising" makes the cloud suspend the schedule job so
+            # the next period boundary does not turn heating back on.
+            await self.send_commands(
+                {
+                    "Heating_Enable": False,
+                    "Mode_Setting_CH": MODE_SETTING_CRUISING,
+                }
+            )
+            return
+
+        await super().async_set_hvac_mode(hvac_mode)
 
     @property
     def hvac_action(self) -> HVACAction:

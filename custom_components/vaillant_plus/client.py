@@ -15,10 +15,12 @@ from vaillant_plus_cn_api import (
     EVT_DEVICE_ATTR_UPDATE,
     Device,
     InvalidAuthError,
+    RequestError,
     Token,
     VaillantApiClient,
     VaillantWebsocketClient,
 )
+from vaillant_plus_cn_api.const import APP_KEY
 
 from .utils import get_aiohttp_session
 from .const import EVT_DEVICE_CONNECTED, EVT_DEVICE_UPDATED, EVT_TOKEN_UPDATED
@@ -27,6 +29,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # hass.data key for the per-account login state shared by config entries.
 TOKEN_REFRESH = "vaillant_plus_token_refresh"
+
+# The weekly central heating schedule (定时模式) is not a device attribute: it
+# is a "job" kept and run by the cloud (#84).
+SCHEDULE_TYPE_CH = "CH"
+SCHEDULE_STATUS_ACTIVE = "Active"
+_SCHEDULE_LIST = "app/job/list"
+_SCHEDULE_UPDATE_STATUS = "app/job/updateStatus"
 
 
 class _TokenRefresh:
@@ -263,6 +272,94 @@ class VaillantClient:
                 _LOGGER.warning("Control device failed due to invalid token, retry %d time", retry_times)
 
         return False
+
+    async def _job_request(self, url: str, data: dict[str, Any]) -> Any:
+        """Call one of the cloud's schedule (job) endpoints.
+
+        vaillant-plus-cn-api has no method for these yet, so this goes through
+        its request helper: it adds the app key and the bearer token, and
+        raises InvalidAuthError on a rejected token like every other call.
+        The body is wrapped the same way as a control request.
+        """
+        retry_times = 0
+        while True:
+            token_in_use = self._token
+            try:
+                resp = await self._api_client._request(  # pylint: disable=protected-access
+                    "post",
+                    url,
+                    json={"appKey": APP_KEY, "data": data, "version": "1.0"},
+                )
+            except InvalidAuthError as error:
+                if retry_times >= 2:
+                    raise HomeAssistantError(
+                        "The Vaillant cloud rejected the login while changing the heating schedule"
+                    ) from error
+                await self._get_token(token_in_use)
+                retry_times += 1
+                _LOGGER.warning(
+                    "Heating schedule request failed due to invalid token, retry %d time",
+                    retry_times,
+                )
+                continue
+            except RequestError as error:
+                raise HomeAssistantError(
+                    f"Failed to reach the Vaillant cloud: {error}"
+                ) from error
+
+            if not isinstance(resp, dict) or resp.get("code") != 200:
+                message = resp.get("msg") if isinstance(resp, dict) else resp
+                raise HomeAssistantError(
+                    f"The Vaillant cloud refused the heating schedule request: {message}"
+                )
+            return resp.get("data")
+
+    async def get_heating_schedule(self) -> dict[str, Any] | None:
+        """Return the central heating schedule set up in the app, if any."""
+        if self._device is None or not self._device.mac:
+            return None
+
+        data = await self._job_request(
+            _SCHEDULE_LIST,
+            {"type": SCHEDULE_TYPE_CH, "mac": self._device.mac},
+        )
+        # Read defensively: a list of jobs, a page of them, or a single one.
+        if isinstance(data, dict):
+            for key in ("records", "list"):
+                if isinstance(data.get(key), list):
+                    data = data[key]
+                    break
+            else:
+                data = [data]
+        if not isinstance(data, list):
+            return None
+
+        for job in data:
+            if not isinstance(job, dict) or job.get("id") is None:
+                continue
+            if job.get("type") in (None, SCHEDULE_TYPE_CH):
+                return job
+        return None
+
+    async def activate_heating_schedule(self) -> None:
+        """Run the central heating schedule again, as the app's 运行 does.
+
+        Writing `Mode_Setting_CH: "timingbycloud"` is not enough: switching to
+        constant temperature mode suspends the job, and only this call resumes
+        it. The cloud then pushes the mode and the current period's
+        `Heating_Enable` itself.
+        """
+        job = await self.get_heating_schedule()
+        if job is None:
+            raise HomeAssistantError(
+                "No central heating schedule is set up for this device;"
+                " create one in the Vaillant app first"
+            )
+
+        await self._job_request(
+            _SCHEDULE_UPDATE_STATUS,
+            {"id": job["id"], "status": SCHEDULE_STATUS_ACTIVE, "execute": True},
+        )
 
 
 class ShouldUpdateConfigEntry(HomeAssistantError):
