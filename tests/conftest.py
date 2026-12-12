@@ -65,6 +65,18 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+# A gateway climate looks up the cloud heating schedule when it is added (#84).
+# Answer it here so no test that sets up a gateway reaches the real API.
+@pytest.fixture(autouse=True)
+def bypass_get_job_list():
+    """Report one central heating schedule unless a test patches otherwise."""
+    with patch(
+        "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
+        AsyncMock(return_value=[{"id": 1, "type": "CH", "status": "Active"}]),
+    ):
+        yield
+
+
 # This fixture is used to prevent HomeAssistant from attempting to create and dismiss persistent
 # notifications. These calls would fail without this fixture since the persistent_notification
 # integration is never loaded during a test.
