@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -20,7 +20,6 @@ from vaillant_plus_cn_api import (
     VaillantApiClient,
     VaillantWebsocketClient,
 )
-from vaillant_plus_cn_api.const import APP_KEY
 
 from .utils import get_aiohttp_session
 from .const import EVT_DEVICE_CONNECTED, EVT_DEVICE_UPDATED, EVT_TOKEN_UPDATED
@@ -34,8 +33,6 @@ TOKEN_REFRESH = "vaillant_plus_token_refresh"
 # is a "job" kept and run by the cloud (#84).
 SCHEDULE_TYPE_CH = "CH"
 SCHEDULE_STATUS_ACTIVE = "Active"
-_SCHEDULE_LIST = "app/job/list"
-_SCHEDULE_UPDATE_STATUS = "app/job/updateStatus"
 
 
 class _TokenRefresh:
@@ -273,23 +270,15 @@ class VaillantClient:
 
         return False
 
-    async def _job_request(self, url: str, data: dict[str, Any]) -> Any:
-        """Call one of the cloud's schedule (job) endpoints.
-
-        vaillant-plus-cn-api has no method for these yet, so this goes through
-        its request helper: it adds the app key and the bearer token, and
-        raises InvalidAuthError on a rejected token like every other call.
-        The body is wrapped the same way as a control request.
-        """
+    async def _call_schedule_api(
+        self, api_call: Callable[[], Awaitable[Any]]
+    ) -> Any:
+        """Run a cloud schedule API call with token refresh retry."""
         retry_times = 0
         while True:
             token_in_use = self._token
             try:
-                resp = await self._api_client._request(  # pylint: disable=protected-access
-                    "post",
-                    url,
-                    json={"appKey": APP_KEY, "data": data, "version": "1.0"},
-                )
+                return await api_call()
             except InvalidAuthError as error:
                 if retry_times >= 2:
                     raise HomeAssistantError(
@@ -301,42 +290,21 @@ class VaillantClient:
                     "Heating schedule request failed due to invalid token, retry %d time",
                     retry_times,
                 )
-                continue
             except RequestError as error:
                 raise HomeAssistantError(
-                    f"Failed to reach the Vaillant cloud: {error}"
+                    f"The Vaillant cloud refused the heating schedule request: {error}"
                 ) from error
-
-            if not isinstance(resp, dict) or resp.get("code") != 200:
-                message = resp.get("msg") if isinstance(resp, dict) else resp
-                raise HomeAssistantError(
-                    f"The Vaillant cloud refused the heating schedule request: {message}"
-                )
-            return resp.get("data")
 
     async def get_heating_schedule(self) -> dict[str, Any] | None:
         """Return the central heating schedule set up in the app, if any."""
         if self._device is None or not self._device.mac:
             return None
 
-        data = await self._job_request(
-            _SCHEDULE_LIST,
-            {"type": SCHEDULE_TYPE_CH, "mac": self._device.mac},
+        mac = self._device.mac
+        jobs = await self._call_schedule_api(
+            lambda: self._api_client.get_job_list(mac, job_type=SCHEDULE_TYPE_CH)
         )
-        # Read defensively: a list of jobs, a page of them, or a single one.
-        if isinstance(data, dict):
-            for key in ("records", "list"):
-                if isinstance(data.get(key), list):
-                    data = data[key]
-                    break
-            else:
-                data = [data]
-        if not isinstance(data, list):
-            return None
-
-        for job in data:
-            if not isinstance(job, dict) or job.get("id") is None:
-                continue
+        for job in jobs:
             if job.get("type") in (None, SCHEDULE_TYPE_CH):
                 return job
         return None
@@ -356,9 +324,11 @@ class VaillantClient:
                 " create one in the Vaillant app first"
             )
 
-        await self._job_request(
-            _SCHEDULE_UPDATE_STATUS,
-            {"id": job["id"], "status": SCHEDULE_STATUS_ACTIVE, "execute": True},
+        job_id = job["id"]
+        await self._call_schedule_api(
+            lambda: self._api_client.update_job_status(
+                job_id, status=SCHEDULE_STATUS_ACTIVE, execute=True
+            )
         )
 
 

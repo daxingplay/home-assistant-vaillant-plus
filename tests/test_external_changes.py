@@ -171,20 +171,20 @@ async def test_gateway_entities_show_their_own_names_and_the_dhw_target(
 
 
 async def test_gateway_schedule_mode_end_to_end(hass: HomeAssistant):
-    """Switching to AUTO calls /app/job/updateStatus and follows cloud pushes (#84)."""
+    """Switching to AUTO activates the cloud schedule and follows cloud pushes (#84)."""
     from unittest.mock import AsyncMock
 
     ids, push = await _set_up_gateway(hass)
 
     with patch(
-        "vaillant_plus_cn_api.VaillantApiClient._request",
-        AsyncMock(
-            side_effect=[
-                {"code": 200, "data": [{"id": 77, "type": "CH", "status": "Suspend"}]},
-                {"code": 200, "data": None},
-            ]
-        ),
-    ) as request:
+        "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
+        AsyncMock(return_value=[{"id": 77, "type": "CH", "status": "Suspend"}]),
+        create=True,
+    ) as get_job_list, patch(
+        "vaillant_plus_cn_api.VaillantApiClient.update_job_status",
+        AsyncMock(),
+        create=True,
+    ) as update_job_status:
         await hass.services.async_call(
             "climate",
             "set_hvac_mode",
@@ -192,14 +192,8 @@ async def test_gateway_schedule_mode_end_to_end(hass: HomeAssistant):
             blocking=True,
         )
 
-    assert request.await_count == 2
-    assert request.await_args_list[0].args == ("post", "app/job/list")
-    assert request.await_args_list[1].args == ("post", "app/job/updateStatus")
-    assert request.await_args_list[1].kwargs["json"]["data"] == {
-        "id": 77,
-        "status": "Active",
-        "execute": True,
-    }
+    get_job_list.assert_awaited_once_with(GATEWAY.mac, job_type="CH")
+    update_job_status.assert_awaited_once_with(77, status="Active", execute=True)
     assert hass.states.get(ids["climate"]).state == "auto"
 
     # The cloud then pushes Mode_Setting_CH and the current period's Heating_Enable.

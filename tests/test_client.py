@@ -1,12 +1,11 @@
 """Tests for vaillant-plus client."""
-from unittest.mock import AsyncMock, call
+from unittest.mock import AsyncMock
 
 import pytest
 import logging
 import asyncio
 from homeassistant.exceptions import HomeAssistantError
 from vaillant_plus_cn_api import InvalidAuthError, RequestError, Token
-from vaillant_plus_cn_api.const import APP_KEY
 
 from custom_components.vaillant_plus.client import (
     # ShouldUpdateConfigEntry,
@@ -220,34 +219,23 @@ async def test_client_reuses_the_stored_token(hass, device_api_client):
 
 
 @pytest.mark.parametrize(
-    ("payload", "expected_id"),
+    ("jobs", "expected_id"),
     [
         ([{"id": 42, "type": "CH", "status": "Suspend"}], 42),
         ([{"id": 99, "type": "DHW"}, {"id": 42, "type": "CH"}], 42),
-        ({"id": 42, "type": "CH", "status": "Active"}, 42),
-        ({"records": [{"id": 42, "status": "Suspend"}]}, 42),
-        ({"list": [{"id": 42, "status": "Suspend"}]}, 42),
-        ({"records": []}, None),
+        ([{"id": 42, "status": "Suspend"}], 42),
+        ([{"id": 99, "type": "DHW"}], None),
         ([], None),
-        (None, None),
     ],
 )
-async def test_client_get_heating_schedule(hass, device_api_client, payload, expected_id):
-    """get_heating_schedule parses the CH job from /app/job/list (#84)."""
-    device_api_client._api_client._request = AsyncMock(
-        return_value={"code": 200, "data": payload}
-    )
+async def test_client_get_heating_schedule(hass, device_api_client, jobs, expected_id):
+    """get_heating_schedule picks the CH job from get_job_list (#84)."""
+    device_api_client._api_client.get_job_list = AsyncMock(return_value=jobs)
 
     job = await device_api_client.get_heating_schedule()
 
-    device_api_client._api_client._request.assert_awaited_once_with(
-        "post",
-        "app/job/list",
-        json={
-            "appKey": APP_KEY,
-            "data": {"type": "CH", "mac": device_api_client.device.mac},
-            "version": "1.0",
-        },
+    device_api_client._api_client.get_job_list.assert_awaited_once_with(
+        device_api_client.device.mac, job_type="CH"
     )
     if expected_id is None:
         assert job is None
@@ -258,75 +246,61 @@ async def test_client_get_heating_schedule(hass, device_api_client, payload, exp
 async def test_client_get_heating_schedule_without_device_mac(hass, device_api_client):
     """Without a device MAC there is nothing to query."""
     device_api_client._device = None
-    device_api_client._api_client._request = AsyncMock()
+    device_api_client._api_client.get_job_list = AsyncMock()
 
     assert await device_api_client.get_heating_schedule() is None
-    device_api_client._api_client._request.assert_not_called()
+    device_api_client._api_client.get_job_list.assert_not_called()
 
 
 async def test_client_activate_heating_schedule(hass, device_api_client):
-    """Activating the schedule looks up the job id and calls updateStatus (#84)."""
-    device_api_client._api_client._request = AsyncMock(
-        side_effect=[
-            {"code": 200, "data": [{"id": 12345, "type": "CH", "status": "Suspend"}]},
-            {"code": 200, "data": None},
-        ]
+    """Activating the schedule looks up the job id and calls update_job_status (#84)."""
+    device_api_client._api_client.get_job_list = AsyncMock(
+        return_value=[{"id": 12345, "type": "CH", "status": "Suspend"}]
     )
+    device_api_client._api_client.update_job_status = AsyncMock()
 
     await device_api_client.activate_heating_schedule()
 
-    assert device_api_client._api_client._request.await_args_list == [
-        call(
-            "post",
-            "app/job/list",
-            json={
-                "appKey": APP_KEY,
-                "data": {"type": "CH", "mac": device_api_client.device.mac},
-                "version": "1.0",
-            },
-        ),
-        call(
-            "post",
-            "app/job/updateStatus",
-            json={
-                "appKey": APP_KEY,
-                "data": {"id": 12345, "status": "Active", "execute": True},
-                "version": "1.0",
-            },
-        ),
-    ]
+    device_api_client._api_client.get_job_list.assert_awaited_once_with(
+        device_api_client.device.mac, job_type="CH"
+    )
+    device_api_client._api_client.update_job_status.assert_awaited_once_with(
+        12345, status="Active", execute=True
+    )
 
 
 async def test_client_activate_heating_schedule_without_job_raises(
     hass, device_api_client
 ):
     """Activating when no schedule exists in the app fails clearly."""
-    device_api_client._api_client._request = AsyncMock(
-        return_value={"code": 200, "data": []}
-    )
+    device_api_client._api_client.get_job_list = AsyncMock(return_value=[])
+    device_api_client._api_client.update_job_status = AsyncMock()
 
     with pytest.raises(HomeAssistantError, match="No central heating schedule"):
         await device_api_client.activate_heating_schedule()
 
-    assert device_api_client._api_client._request.await_count == 1
+    device_api_client._api_client.update_job_status.assert_not_called()
 
 
 async def test_client_schedule_retries_after_token_refresh(hass, device_api_client):
     """An expired token is refreshed and the schedule call retried."""
     new_token = Token("a1", "u1", "p1", "fresh_token", "uid1")
     device_api_client._api_client.login = AsyncMock(return_value=new_token)
-    device_api_client._api_client._request = AsyncMock(
+    device_api_client._api_client.get_job_list = AsyncMock(
         side_effect=[
             InvalidAuthError,
-            {"code": 200, "data": [{"id": 7, "type": "CH", "status": "Suspend"}]},
-            {"code": 200, "data": None},
+            [{"id": 7, "type": "CH", "status": "Suspend"}],
         ]
     )
+    device_api_client._api_client.update_job_status = AsyncMock()
 
     await device_api_client.activate_heating_schedule()
 
     device_api_client._api_client.login.assert_awaited_once()
-    assert device_api_client._api_client._request.await_count == 3
+    assert device_api_client._api_client.get_job_list.await_count == 2
+    device_api_client._api_client.update_job_status.assert_awaited_once_with(
+        7, status="Active", execute=True
+    )
 
 
 async def test_client_schedule_exhausted_auth_raises(hass, device_api_client):
@@ -334,26 +308,21 @@ async def test_client_schedule_exhausted_auth_raises(hass, device_api_client):
     device_api_client._api_client.login = AsyncMock(
         return_value=Token("a1", "u1", "p1", "still_bad", "uid1")
     )
-    device_api_client._api_client._request = AsyncMock(side_effect=InvalidAuthError)
+    device_api_client._api_client.get_job_list = AsyncMock(side_effect=InvalidAuthError)
 
     with pytest.raises(HomeAssistantError, match="rejected the login"):
         await device_api_client.get_heating_schedule()
 
-    assert device_api_client._api_client._request.await_count == 3
+    assert device_api_client._api_client.get_job_list.await_count == 3
 
 
-@pytest.mark.parametrize(
-    "side_effect",
-    [
-        [RequestError("boom")],
-        [{"code": 500, "msg": "server error"}],
-    ],
-)
-async def test_client_schedule_errors_raise_home_assistant_error(
-    hass, device_api_client, side_effect
+async def test_client_schedule_request_error_raises_home_assistant_error(
+    hass, device_api_client
 ):
-    """Network or cloud error responses surface as HomeAssistantError."""
-    device_api_client._api_client._request = AsyncMock(side_effect=side_effect)
+    """API errors from vaillant-plus-cn-api surface as HomeAssistantError."""
+    device_api_client._api_client.get_job_list = AsyncMock(
+        side_effect=RequestError("boom")
+    )
 
-    with pytest.raises(HomeAssistantError):
+    with pytest.raises(HomeAssistantError, match="boom"):
         await device_api_client.get_heating_schedule()
