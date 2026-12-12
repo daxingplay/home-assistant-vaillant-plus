@@ -109,6 +109,10 @@ class VaillantClient:
         """Return whether the app has a central heating schedule, if known."""
         return self._heating_schedule_available
 
+    def mark_heating_schedule_available(self) -> None:
+        """Record that a central heating schedule is known to exist."""
+        self._heating_schedule_available = True
+
     @property
     def is_connected(self) -> bool:
         """Return True if the client is connected to the cloud."""

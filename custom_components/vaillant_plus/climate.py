@@ -333,6 +333,12 @@ class VaillantGatewayClimate(VaillantClimate):
             return
         self.async_write_ha_state()
 
+    @callback
+    def update_from_latest_data(self, data: dict[str, Any]) -> None:
+        """Remember that a schedule exists once the cloud runs one."""
+        if data.get("Mode_Setting_CH") == MODE_SETTING_TIMING:
+            self._client.mark_heating_schedule_available()
+
     @property
     def hvac_modes(self) -> list[HVACMode]:
         """Return the list of available HVAC operation modes.
@@ -373,7 +379,14 @@ class VaillantGatewayClimate(VaillantClimate):
         """
         if hvac_mode == HVACMode.AUTO:
             _LOGGER.debug("Activating cloud heating schedule for HVACMode.AUTO")
-            await self._client.activate_heating_schedule()
+            try:
+                await self._client.activate_heating_schedule()
+            except HomeAssistantError:
+                # If the schedule was deleted in the app, get_heating_schedule
+                # just marked it unavailable; refresh state so AUTO hides now.
+                if self.hass is not None:
+                    self.async_write_ha_state()
+                raise
             self.set_optimistic_value("Mode_Setting_CH", MODE_SETTING_TIMING)
             return
 

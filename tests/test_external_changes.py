@@ -224,3 +224,39 @@ async def test_gateway_without_schedule_does_not_offer_auto(hass: HomeAssistant)
     climate = hass.states.get(ids["climate"])
     assert climate.state == "auto"
     assert climate.attributes["hvac_modes"] == ["heat", "auto", "off"]
+
+    # Leaving AUTO keeps it offered so the user can switch back without reloading.
+    await push({"Mode_Setting_CH": "Cruising", "Heating_Enable": 1})
+    climate = hass.states.get(ids["climate"])
+    assert climate.state == "heat"
+    assert climate.attributes["hvac_modes"] == ["heat", "auto", "off"]
+
+
+async def test_gateway_deleted_schedule_hides_auto_immediately(hass: HomeAssistant):
+    """If a schedule is deleted in the app, selecting AUTO hides it right away."""
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    ids, _ = await _set_up_gateway(hass)
+    assert hass.states.get(ids["climate"]).attributes["hvac_modes"] == [
+        "heat",
+        "auto",
+        "off",
+    ]
+
+    with patch(
+        "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
+        AsyncMock(return_value=[]),
+    ), pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "climate",
+            "set_hvac_mode",
+            {"entity_id": ids["climate"], "hvac_mode": "auto"},
+            blocking=True,
+        )
+
+    climate = hass.states.get(ids["climate"])
+    assert climate.state == "heat"
+    assert climate.attributes["hvac_modes"] == ["heat", "off"]

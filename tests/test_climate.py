@@ -795,3 +795,46 @@ async def test_gateway_turn_on_from_off_still_heats(hass, device_api_client):
         {"Heating_Enable": True, "Mode_Setting_CH": "Cruising"}
     )
     assert climate.hvac_mode == HVACMode.HEAT
+
+
+async def test_gateway_keeps_auto_after_leaving_schedule_created_later(
+    hass, device_api_client
+):
+    """Once a schedule runs, AUTO stays offered even after switching back to HEAT."""
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    device_api_client._heating_schedule_available = False
+    climate = VaillantGatewayClimate(device_api_client)
+    assert climate.hvac_modes == [HVACMode.HEAT, HVACMode.OFF]
+
+    device_api_client._device_attrs["Mode_Setting_CH"] = "timingbycloud"
+    climate.update_from_latest_data({"Mode_Setting_CH": "timingbycloud"})
+    assert device_api_client.heating_schedule_available is True
+
+    # Switching back to Cruising keeps AUTO available to resume the schedule.
+    device_api_client._device_attrs["Mode_Setting_CH"] = "Cruising"
+    climate.update_from_latest_data({"Mode_Setting_CH": "Cruising"})
+    assert climate.hvac_modes == [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
+
+
+async def test_gateway_failed_auto_refreshes_state_when_schedule_deleted(
+    hass, device_api_client
+):
+    """If activating AUTO finds the schedule was deleted, state refreshes at once."""
+    from unittest.mock import AsyncMock
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    device_api_client._heating_schedule_available = True
+    device_api_client._api_client.get_job_list = AsyncMock(return_value=[])
+    climate = VaillantGatewayClimate(device_api_client)
+    climate.hass = hass
+
+    with patch.object(climate, "async_write_ha_state") as write_state, pytest.raises(
+        HomeAssistantError
+    ):
+        await climate.async_set_hvac_mode(HVACMode.AUTO)
+
+    write_state.assert_called_once_with()
+    assert device_api_client.heating_schedule_available is False
+    assert climate.hvac_modes == [HVACMode.HEAT, HVACMode.OFF]
