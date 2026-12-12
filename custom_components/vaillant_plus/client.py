@@ -70,6 +70,10 @@ class VaillantClient:
 
         self._unsub_token_update: Callable[[], None] | None = None
 
+        # Whether a central heating schedule exists in the app: None until a
+        # lookup has succeeded, so a failed lookup hides nothing.
+        self._heating_schedule_available: bool | None = None
+
         # One account can have several config entries - one per bound device -
         # and the cloud keeps a single session per account, so a login from one
         # of them invalidates the token every other one is holding. Each entry
@@ -99,6 +103,11 @@ class VaillantClient:
     @property
     def device_attrs(self) -> dict[str, Any]:
         return self._device_attrs
+
+    @property
+    def heating_schedule_available(self) -> bool | None:
+        """Return whether the app has a central heating schedule, if known."""
+        return self._heating_schedule_available
 
     @property
     def is_connected(self) -> bool:
@@ -281,7 +290,14 @@ class VaillantClient:
                     raise HomeAssistantError(
                         "The Vaillant cloud rejected the login while changing the heating schedule"
                     ) from error
-                await self._get_token(token_in_use)
+                try:
+                    await self._get_token(token_in_use)
+                except Exception as login_error:  # pylint: disable=broad-except
+                    # InvalidCredentialsError, RequestError or a timeout from
+                    # the login itself: still a failed schedule request.
+                    raise HomeAssistantError(
+                        f"Could not log in to the Vaillant cloud to change the heating schedule: {login_error}"
+                    ) from login_error
                 retry_times += 1
                 _LOGGER.warning(
                     "Heating schedule request failed due to invalid token, retry %d time",
@@ -290,6 +306,11 @@ class VaillantClient:
             except RequestError as error:
                 raise HomeAssistantError(
                     f"The Vaillant cloud refused the heating schedule request: {error}"
+                ) from error
+            except asyncio.TimeoutError as error:
+                # vaillant-plus-cn-api wraps aiohttp.ClientError, not timeouts.
+                raise HomeAssistantError(
+                    "The Vaillant cloud did not answer the heating schedule request in time"
                 ) from error
 
     async def get_heating_schedule(self) -> dict[str, Any] | None:
@@ -301,9 +322,13 @@ class VaillantClient:
         jobs = await self._call_schedule_api(
             lambda: self._api_client.get_job_list(mac, job_type=JOB_TYPE_CH)
         )
+        # One central heating schedule is expected per device; if the cloud
+        # ever returns several, the first one is the one that gets resumed.
         for job in jobs:
             if job.get("type") == JOB_TYPE_CH:
+                self._heating_schedule_available = True
                 return job
+        self._heating_schedule_available = False
         return None
 
     async def activate_heating_schedule(self) -> None:

@@ -204,3 +204,23 @@ async def test_gateway_schedule_mode_end_to_end(hass: HomeAssistant):
     # Switching back to constant-temperature mode in the app reaches HA.
     await push({"Mode_Setting_CH": "Cruising", "Heating_Enable": 1})
     assert hass.states.get(ids["climate"]).state == "heat"
+
+
+async def test_gateway_without_schedule_does_not_offer_auto(hass: HomeAssistant):
+    """With no schedule set up in the app, AUTO is not offered (#84)."""
+    from unittest.mock import AsyncMock
+
+    with patch(
+        "vaillant_plus_cn_api.VaillantApiClient.get_job_list",
+        AsyncMock(return_value=[]),
+    ) as get_job_list:
+        ids, push = await _set_up_gateway(hass)
+
+    get_job_list.assert_awaited_once_with(GATEWAY.mac, job_type="CH")
+    assert hass.states.get(ids["climate"]).attributes["hvac_modes"] == ["heat", "off"]
+
+    # Running a schedule created in the app later brings AUTO back.
+    await push({"Mode_Setting_CH": "timingbycloud"})
+    climate = hass.states.get(ids["climate"])
+    assert climate.state == "auto"
+    assert climate.attributes["hvac_modes"] == ["heat", "auto", "off"]

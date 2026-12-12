@@ -327,3 +327,51 @@ async def test_client_schedule_request_error_raises_home_assistant_error(
 
     with pytest.raises(HomeAssistantError, match="boom"):
         await device_api_client.get_heating_schedule()
+
+
+async def test_client_schedule_login_failure_raises_home_assistant_error(
+    hass, device_api_client
+):
+    """A login that fails during the retry surfaces as HomeAssistantError."""
+    from vaillant_plus_cn_api import InvalidCredentialsError
+
+    device_api_client._api_client.login = AsyncMock(
+        side_effect=InvalidCredentialsError
+    )
+    device_api_client._api_client.get_job_list = AsyncMock(side_effect=InvalidAuthError)
+
+    with pytest.raises(HomeAssistantError, match="Could not log in"):
+        await device_api_client.get_heating_schedule()
+
+    assert device_api_client._api_client.get_job_list.await_count == 1
+
+
+async def test_client_schedule_timeout_raises_home_assistant_error(
+    hass, device_api_client
+):
+    """A timeout, which the API library does not wrap, surfaces as HomeAssistantError."""
+    device_api_client._api_client.get_job_list = AsyncMock(
+        side_effect=asyncio.TimeoutError
+    )
+
+    with pytest.raises(HomeAssistantError, match="did not answer"):
+        await device_api_client.get_heating_schedule()
+
+
+@pytest.mark.parametrize(
+    ("jobs", "expected"),
+    [
+        ([{"id": 7, "type": "CH"}], True),
+        ([{"id": 9, "type": "DHW"}], False),
+    ],
+)
+async def test_client_get_heating_schedule_records_availability(
+    hass, device_api_client, jobs, expected
+):
+    """A successful lookup records whether a schedule exists."""
+    assert device_api_client.heating_schedule_available is None
+    device_api_client._api_client.get_job_list = AsyncMock(return_value=jobs)
+
+    await device_api_client.get_heating_schedule()
+
+    assert device_api_client.heating_schedule_available is expected

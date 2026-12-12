@@ -14,6 +14,7 @@ from homeassistant.components.climate.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import VaillantClient
@@ -309,9 +310,42 @@ class VaillantGatewayClimate(VaillantClimate):
     # The room reading stays available as its own sensor.
     _temperature_attrs = ("Flow_temperature",)
 
+    async def async_added_to_hass(self) -> None:
+        """Register callbacks and look up whether a schedule exists."""
+        await super().async_added_to_hass()
+        task = self.hass.async_create_background_task(
+            self._async_check_heating_schedule(),
+            f"{DOMAIN} heating schedule lookup {self.device.id}",
+        )
+        # Do not write state for an entity that was removed meanwhile.
+        self.async_on_remove(task.cancel)
+
+    async def _async_check_heating_schedule(self) -> None:
+        """Find out once whether AUTO can be offered.
+
+        A failed lookup leaves AUTO offered: selecting it then reports the
+        actual error, rather than the mode silently disappearing.
+        """
+        try:
+            await self._client.get_heating_schedule()
+        except HomeAssistantError as error:
+            _LOGGER.debug("Could not look up the heating schedule: %s", error)
+            return
+        self.async_write_ha_state()
+
     @property
     def hvac_modes(self) -> list[HVACMode]:
-        """Return the list of available HVAC operation modes."""
+        """Return the list of available HVAC operation modes.
+
+        AUTO is hidden only once the cloud has confirmed there is no central
+        heating schedule to resume. It is still listed while the schedule is
+        running, which means one was created in the app after the lookup.
+        """
+        if (
+            self._client.heating_schedule_available is False
+            and self.get_device_attr("Mode_Setting_CH") != MODE_SETTING_TIMING
+        ):
+            return SUPPORTED_HVAC_MODES
 
         return GATEWAY_HVAC_MODES
 
@@ -359,6 +393,19 @@ class VaillantGatewayClimate(VaillantClimate):
             return
 
         await super().async_set_hvac_mode(hvac_mode)
+
+    async def async_turn_on(self) -> None:
+        """Turn the central heating on, leaving a running schedule alone.
+
+        AUTO is already an "on" mode, even during a scheduled off period;
+        switching it to HEAT would suspend the schedule, which `turn_on` from
+        an automation should not do. Select HEAT explicitly to override it.
+        """
+        if self.hvac_mode == HVACMode.AUTO:
+            _LOGGER.debug("Heating schedule is running, turn_on leaves it alone")
+            return
+
+        await super().async_turn_on()
 
     @property
     def hvac_action(self) -> HVACAction:

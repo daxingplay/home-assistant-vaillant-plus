@@ -688,3 +688,110 @@ async def test_gateway_switching_from_auto_to_heat_writes_cruising(
         {"Heating_Enable": True, "Mode_Setting_CH": "Cruising"}
     )
     assert climate.hvac_mode == HVACMode.HEAT
+
+
+@pytest.mark.parametrize(
+    ("schedule_available", "mode_setting", "expected_modes"),
+    [
+        (None, "Cruising", [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]),
+        (True, "Cruising", [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]),
+        (False, "Cruising", [HVACMode.HEAT, HVACMode.OFF]),
+        # Running means one was created in the app after the lookup.
+        (False, "timingbycloud", [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]),
+    ],
+)
+async def test_gateway_hides_auto_only_when_no_schedule_exists(
+    hass, device_api_client, schedule_available, mode_setting, expected_modes
+):
+    """AUTO is hidden only once the cloud confirmed there is no schedule."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "Mode_Setting_CH": mode_setting,
+    }
+    device_api_client._heating_schedule_available = schedule_available
+    climate = VaillantGatewayClimate(device_api_client)
+
+    assert climate.hvac_modes == expected_modes
+
+
+@pytest.mark.parametrize(
+    ("jobs", "expected_available"),
+    [
+        ([{"id": 7, "type": "CH"}], True),
+        ([], False),
+    ],
+)
+async def test_gateway_schedule_lookup_sets_availability(
+    hass, device_api_client, jobs, expected_available
+):
+    """The lookup made when the entity is added decides whether AUTO shows."""
+    from unittest.mock import AsyncMock
+
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    device_api_client._api_client.get_job_list = AsyncMock(return_value=jobs)
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch.object(climate, "async_write_ha_state") as write_state:
+        await climate._async_check_heating_schedule()
+
+    write_state.assert_called_once_with()
+    assert device_api_client.heating_schedule_available is expected_available
+    assert (HVACMode.AUTO in climate.hvac_modes) is expected_available
+
+
+async def test_gateway_schedule_lookup_failure_keeps_auto(hass, device_api_client):
+    """A failed lookup leaves AUTO offered instead of hiding it."""
+    from unittest.mock import AsyncMock
+
+    from vaillant_plus_cn_api import RequestError
+
+    device_api_client._device_attrs = dict(GATEWAY_ATTRS)
+    device_api_client._api_client.get_job_list = AsyncMock(
+        side_effect=RequestError("boom")
+    )
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch.object(climate, "async_write_ha_state") as write_state:
+        await climate._async_check_heating_schedule()
+
+    write_state.assert_not_called()
+    assert device_api_client.heating_schedule_available is None
+    assert HVACMode.AUTO in climate.hvac_modes
+
+
+async def test_gateway_turn_on_leaves_running_schedule_alone(
+    hass, device_api_client
+):
+    """turn_on in AUTO (even in an off period) does not suspend the schedule."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "Mode_Setting_CH": "timingbycloud",
+        "Heating_Enable": 0,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_turn_on()
+
+    control.assert_not_called()
+    assert climate.hvac_mode == HVACMode.AUTO
+
+
+async def test_gateway_turn_on_from_off_still_heats(hass, device_api_client):
+    """Outside AUTO, turn_on keeps switching to constant temperature."""
+    device_api_client._device_attrs = {**GATEWAY_ATTRS, "Heating_Enable": 0}
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_turn_on()
+
+    control.assert_awaited_once_with(
+        {"Heating_Enable": True, "Mode_Setting_CH": "Cruising"}
+    )
+    assert climate.hvac_mode == HVACMode.HEAT
