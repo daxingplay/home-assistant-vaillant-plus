@@ -270,6 +270,9 @@
         "number": {
             "indoor_temperature_setting": {
                 "name": "室内温度设定"
+            },
+            "max_flow_temperature": {
+                "name": "最高供暖水温"
             }
         }
     }

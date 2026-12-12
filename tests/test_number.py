@@ -25,6 +25,8 @@ from custom_components.vaillant_plus.const import (
     EVT_DEVICE_CONNECTED,
 )
 from custom_components.vaillant_plus.number import (
+    INDOOR_TEMPERATURE,
+    MAX_FLOW_TEMPERATURE,
     NUMBER_DESCRIPTIONS,
     VaillantNumberEntity,
     async_setup_entry,
@@ -34,6 +36,10 @@ from .const import MOCK_CONFIG_ENTRY_DATA, MOCK_DID
 
 GATEWAY = 1
 VSMART = 0
+
+
+def _description(key):
+    return next(d for d in NUMBER_DESCRIPTIONS if d.key == key)
 
 
 async def _setup(hass, device_api_client, platform=GATEWAY, data=None):
@@ -88,7 +94,7 @@ async def test_gateway_without_a_boiler_gets_no_setting_until_one_connects(
     assert len(added) == 1
 
 
-async def test_vsmart_gets_no_setting(hass, device_api_client):
+async def test_vsmart_gets_no_indoor_temperature_setting(hass, device_api_client):
     _, added = await _setup(hass, device_api_client, platform=VSMART)
 
     await _connect(hass, device_api_client, {"indoor_temperature": 255, "ebus_status": 1})
@@ -96,9 +102,97 @@ async def test_vsmart_gets_no_setting(hass, device_api_client):
     assert added == []
 
 
+async def test_vsmart_gets_the_maximum_flow_temperature(hass, device_api_client):
+    """The ceiling on the flow temperature it asks for (#85)."""
+    _, added = await _setup(hass, device_api_client, platform=VSMART)
+
+    await _connect(
+        hass,
+        device_api_client,
+        {
+            "Lower_Limitation_of_CH_Setpoint": 30,
+            "Upper_Limitation_of_CH_Setpoint": 75,
+            "Enabled_Heating": 1,
+        },
+    )
+
+    assert len(added) == 1
+    number = added[0]
+    assert number.entity_description.key == MAX_FLOW_TEMPERATURE
+    assert number.entity_description.translation_key == "max_flow_temperature"
+    number.update_from_latest_data(device_api_client.device_attrs)
+    assert number.native_value == 75
+    assert number.native_min_value == 30
+    assert number.native_max_value == 80
+
+    # Reconnecting does not add it twice.
+    await _connect(hass, device_api_client, {"Upper_Limitation_of_CH_Setpoint": 60})
+    assert len(added) == 1
+
+
+async def test_gateway_gets_no_maximum_flow_temperature(hass, device_api_client):
+    """A gateway's climate already sets the flow temperature itself."""
+    _, added = await _setup(hass, device_api_client)
+
+    await _connect(
+        hass,
+        device_api_client,
+        {"Upper_Limitation_of_CH_Setpoint": 60, "ebus_status": 1},
+    )
+
+    assert added == []
+
+
+async def test_vsmart_without_the_attribute_gets_no_setting(hass, device_api_client):
+    _, added = await _setup(hass, device_api_client, platform=VSMART)
+
+    await _connect(hass, device_api_client, {"Enabled_Heating": 1})
+
+    assert added == []
+
+
+@pytest.mark.parametrize("lower", [None, 127.5, 0])
+async def test_maximum_flow_temperature_falls_back_to_the_fixed_floor(
+    hass, device_api_client, lower
+):
+    device_api_client._device_attrs = {"Upper_Limitation_of_CH_Setpoint": 75}
+    if lower is not None:
+        device_api_client._device_attrs["Lower_Limitation_of_CH_Setpoint"] = lower
+    number = VaillantNumberEntity(device_api_client, _description(MAX_FLOW_TEMPERATURE))
+
+    assert number.native_min_value == 30.0
+
+
+async def test_maximum_flow_temperature_follows_the_reported_floor(hass, device_api_client):
+    device_api_client._device_attrs = {
+        "Lower_Limitation_of_CH_Setpoint": 25,
+        "Upper_Limitation_of_CH_Setpoint": 45,
+    }
+    number = VaillantNumberEntity(device_api_client, _description(MAX_FLOW_TEMPERATURE))
+
+    assert number.native_min_value == 25.0
+
+
+async def test_setting_the_maximum_flow_temperature_writes_a_whole_degree(
+    hass, device_api_client
+):
+    device_api_client._device_attrs = {"Upper_Limitation_of_CH_Setpoint": 75}
+    number = VaillantNumberEntity(device_api_client, _description(MAX_FLOW_TEMPERATURE))
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await number.async_set_native_value(50.0)
+
+    control.assert_awaited_once_with({"Upper_Limitation_of_CH_Setpoint": 50})
+    assert isinstance(control.await_args.args[0]["Upper_Limitation_of_CH_Setpoint"], int)
+    assert number.native_value == 50
+
+
 async def test_setting_the_value_writes_indoor_temperature(hass, device_api_client):
     device_api_client._device_attrs = {"indoor_temperature": 255}
-    number = VaillantNumberEntity(device_api_client, NUMBER_DESCRIPTIONS[0])
+    number = VaillantNumberEntity(device_api_client, _description(INDOOR_TEMPERATURE))
 
     with patch(
         "custom_components.vaillant_plus.VaillantClient.control_device",
@@ -112,7 +206,7 @@ async def test_setting_the_value_writes_indoor_temperature(hass, device_api_clie
 
 async def test_a_failed_write_raises_and_keeps_the_value(hass, device_api_client):
     device_api_client._device_attrs = {"indoor_temperature": 20}
-    number = VaillantNumberEntity(device_api_client, NUMBER_DESCRIPTIONS[0])
+    number = VaillantNumberEntity(device_api_client, _description(INDOOR_TEMPERATURE))
     number.update_from_latest_data(device_api_client.device_attrs)
 
     with patch(
