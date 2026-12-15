@@ -213,3 +213,24 @@ async def test_client_reuses_the_stored_token(hass, device_api_client):
     token = device_api_client._api_client.update_token.call_args[0][0]
     assert token.access_token == device_api_client._token.access_token
     device_api_client._api_client.login.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_client_control_device_logs_command(
+    hass, bypass_control_device, bypass_login, caplog
+):
+    """Outbound control commands are logged at DEBUG without leaking the device ID."""
+    client = VaillantClient(
+        hass=hass, token=Token("a1", "u1", "p1"), device_id="secret-did-123"
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="custom_components.vaillant_plus.client"):
+        ret = await client.control_device({"WarmStar_Tank_Loading_Enable": 0})
+
+    assert ret is True
+    assert any(
+        "Sending control command: {'WarmStar_Tank_Loading_Enable': 0}" in r.message
+        for r in caplog.records
+    )
+    assert all("secret-did-123" not in r.message for r in caplog.records)
