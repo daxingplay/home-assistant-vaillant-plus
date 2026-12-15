@@ -83,6 +83,11 @@ async def async_setup_entry(
     return True
 
 
+# Home Assistant 2026.11 renamed temperature_unit / current_temperature /
+# target_temperature to native_* and warns when subclasses define the old names.
+_HAS_NATIVE_TEMPERATURE = hasattr(WaterHeaterEntity, "native_temperature_unit")
+
+
 class VaillantWaterHeater(VaillantEntity, WaterHeaterEntity):
     """Vaillant vSMART Water Heater."""
 
@@ -121,7 +126,7 @@ class VaillantWaterHeater(VaillantEntity, WaterHeaterEntity):
         return PRECISION_HALVES
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the measurement unit for all temperature values."""
 
         return UnitOfTemperature.CELSIUS
@@ -142,7 +147,7 @@ class VaillantWaterHeater(VaillantEntity, WaterHeaterEntity):
         return [WATER_HEATER_ON, WATER_HEATER_OFF]
 
     @property
-    def current_temperature(self) -> float:
+    def native_current_temperature(self) -> float | None:
         """Return the current dhw temperature."""
 
         value = valid_temperature(self.get_device_attr("Tank_temperature"))
@@ -159,10 +164,18 @@ class VaillantWaterHeater(VaillantEntity, WaterHeaterEntity):
         return None
 
     @property
-    def target_temperature(self) -> float:
+    def native_target_temperature(self) -> float | None:
         """Return the targeted dhw temperature. Current_DHW_Setpoint or DHW_setpoint"""
 
         return self._dhw_target_temperature_value()
+
+    # Home Assistant < 2026.11 reads the unprefixed properties. On 2026.11+ the
+    # base class wraps native_* with deprecated descriptors and warns if a
+    # subclass overrides them.
+    if not _HAS_NATIVE_TEMPERATURE:
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Set new target temperature."""
