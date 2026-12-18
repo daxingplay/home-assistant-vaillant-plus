@@ -86,6 +86,11 @@ async def async_setup_entry(
     return True
 
 
+# Home Assistant 2026.11 renamed temperature_unit / current_temperature /
+# target_temperature to native_* and warns when subclasses define the old names.
+_HAS_NATIVE_TEMPERATURE = hasattr(ClimateEntity, "native_temperature_unit")
+
+
 class VaillantClimate(VaillantEntity, ClimateEntity):
     """Shared behaviour of the Vaillant climate entities.
 
@@ -134,13 +139,13 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
         return BASE_FEATURES
 
     @property
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the measurement unit for all temperature values."""
 
         return UnitOfTemperature.CELSIUS
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the temperature this entity is controlling towards."""
 
         for attr in self._temperature_attrs:
@@ -150,10 +155,18 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the targeted temperature."""
 
         return valid_temperature(self.get_device_attr(self._setpoint_attr))
+
+    # Home Assistant < 2026.11 reads the unprefixed properties. On 2026.11+ the
+    # base class wraps native_* with deprecated descriptors and warns if a
+    # subclass overrides them.
+    if not _HAS_NATIVE_TEMPERATURE:
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
@@ -185,8 +198,8 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
         if self._heating_enabled_value() in (0, False):
             return HVACAction.OFF
 
-        current = self.current_temperature
-        target = self.target_temperature
+        current = self.native_current_temperature
+        target = self.native_target_temperature
         # Either can be unknown - a gateway with no boiler bound reports both
         # as sentinels - and no claim about heating can be made without both.
         if current is not None and target is not None and current < target:

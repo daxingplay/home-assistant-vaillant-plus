@@ -88,5 +88,35 @@ async def test_water_heater_limits_ignore_no_data_sentinels(hass, device_api_cli
 
     assert water_heater.min_temp == 35.0
     assert water_heater.max_temp == 65.0
-    assert water_heater.target_temperature_low is None
-    assert water_heater.target_temperature_high is None
+    from homeassistant.components.water_heater import WaterHeaterEntity
+
+    if hasattr(WaterHeaterEntity, "native_target_temperature_low"):
+        assert water_heater.native_target_temperature_low is None
+        assert water_heater.native_target_temperature_high is None
+    else:
+        assert water_heater.target_temperature_low is None
+        assert water_heater.target_temperature_high is None
+
+
+async def test_water_heater_native_temperature_properties(hass, device_api_client):
+    """Native temperature properties are always exposed; legacy aliases only on HA < 2026.11."""
+    from homeassistant.components.water_heater import WaterHeaterEntity
+    from homeassistant.const import UnitOfTemperature
+
+    device_api_client._device_attrs = {
+        "Flow_temperature": 42.5,
+        "DHW_setpoint": 50.0,
+    }
+    water_heater = VaillantWaterHeater(device_api_client)
+
+    assert water_heater.native_temperature_unit == UnitOfTemperature.CELSIUS
+    assert water_heater.native_current_temperature == 42.5
+    assert water_heater.native_target_temperature == 50.0
+
+    has_native = hasattr(WaterHeaterEntity, "native_temperature_unit")
+    for legacy_attr in ("temperature_unit", "current_temperature", "target_temperature"):
+        assert (legacy_attr in VaillantWaterHeater.__dict__) is (not has_native)
+        if not has_native:
+            assert getattr(water_heater, legacy_attr) == getattr(
+                water_heater, f"native_{legacy_attr}"
+            )

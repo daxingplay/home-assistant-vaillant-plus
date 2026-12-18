@@ -102,7 +102,7 @@ async def test_climate_target_temperature_is_applied_optimistically(
     with patch("custom_components.vaillant_plus.VaillantClient.control_device"):
         await climate.async_set_temperature(temperature=24)
 
-    assert climate.target_temperature == 24
+    assert climate.native_target_temperature == 24
 
 
 async def test_water_heater_operation_is_applied_optimistically(
@@ -150,7 +150,7 @@ async def test_climate_failed_command_raises_and_does_not_change_state(
         with pytest.raises(HomeAssistantError):
             await climate.async_turn_off()
 
-    assert climate.target_temperature == 22
+    assert climate.native_target_temperature == 22
     assert climate.hvac_mode == HVACMode.HEAT
 
 
@@ -175,7 +175,7 @@ async def test_water_heater_failed_command_raises(hass, device_api_client):
             await water_heater.async_turn_on()
 
     assert water_heater.current_operation == WATER_HEATER_OFF
-    assert water_heater.target_temperature == 45
+    assert water_heater.native_target_temperature == 45
 
 
 # Key set captured from a real gateway (productId 81, verboseName
@@ -209,8 +209,8 @@ async def test_gateway_controls_the_flow_temperature(hass, device_api_client):
 
     # No measured flow temperature in this capture, and the room reading is
     # not a stand-in for it.
-    assert climate.current_temperature is None
-    assert climate.target_temperature == 45
+    assert climate.native_current_temperature is None
+    assert climate.native_target_temperature == 45
     # No CH setpoint limits reported here, so the fixed range applies.
     assert climate.min_temp == 30.0
     assert climate.max_temp == 75.0
@@ -243,8 +243,8 @@ async def test_gateway_ignores_no_data_sentinels(hass, device_api_client):
     device_api_client._device_attrs = dict(GATEWAY_UNPAIRED_ATTRS)
     climate = VaillantGatewayClimate(device_api_client)
 
-    assert climate.current_temperature is None
-    assert climate.target_temperature is None
+    assert climate.native_current_temperature is None
+    assert climate.native_target_temperature is None
     # Neither temperature is known, so no claim about heating can be made.
     assert climate.hvac_action == HVACAction.OFF
 
@@ -412,7 +412,7 @@ async def test_gateway_compares_flow_temperatures_not_the_room(
     }
     climate = VaillantGatewayClimate(device_api_client)
 
-    assert climate.current_temperature == 47.5
+    assert climate.native_current_temperature == 47.5
     assert climate.hvac_action == HVACAction.IDLE
 
     device_api_client._device_attrs["Flow_temperature"] = 38
@@ -426,7 +426,7 @@ async def test_gateway_without_measured_flow_claims_no_heating(
     device_api_client._device_attrs = dict(GATEWAY_ATTRS)
     climate = VaillantGatewayClimate(device_api_client)
 
-    assert climate.current_temperature is None
+    assert climate.native_current_temperature is None
     assert climate.hvac_action == HVACAction.IDLE
 
 
@@ -547,3 +547,30 @@ async def test_gateway_setpoint_moves_in_half_degrees(hass, device_api_client):
     climate = VaillantGatewayClimate(device_api_client)
 
     assert climate.target_temperature_step == 0.5
+
+
+async def test_climate_native_temperature_properties(hass, device_api_client):
+    """Native temperature properties are always exposed; legacy aliases only on HA < 2026.11."""
+    from homeassistant.components.climate import ClimateEntity
+    from homeassistant.const import UnitOfTemperature
+
+    from custom_components.vaillant_plus.climate import VaillantClimate
+
+    device_api_client._device_attrs = {
+        "Heating_Enable": 1,
+        "Room_Temperature": 20.5,
+        "Room_Temperature_Setpoint_Comfort": 22.5,
+    }
+    climate = VaillantVSmartClimate(device_api_client)
+
+    assert climate.native_temperature_unit == UnitOfTemperature.CELSIUS
+    assert climate.native_current_temperature == 20.5
+    assert climate.native_target_temperature == 22.5
+
+    has_native = hasattr(ClimateEntity, "native_temperature_unit")
+    for legacy_attr in ("temperature_unit", "current_temperature", "target_temperature"):
+        assert (legacy_attr in VaillantClimate.__dict__) is (not has_native)
+        if not has_native:
+            assert getattr(climate, legacy_attr) == getattr(
+                climate, f"native_{legacy_attr}"
+            )
