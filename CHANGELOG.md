@@ -1,6 +1,11 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.0.2 (2026-12-18)
+* **No more deprecation warnings on Home Assistant 2026.11+.** The `climate` and `water_heater` entities now implement `native_temperature_unit`, `native_current_temperature`, and `native_target_temperature` (and keep the legacy aliases on Home Assistant 2024.2–2026.10).
+* **Cleaner and safer debug logs.** Outbound control commands are now logged concisely at `DEBUG` in `VaillantClient` without the device ID.
+* **Requires `vaillant-plus-cn-api` 2.3.1**, which fixes unhandled `ClientConnectionResetError: Cannot write to closing transport` tracebacks from the WebSocket watchdog `ping` when the server closes a connection, and redacts tokens, home/location names, device identifiers, and sensitive gateway attributes (`WiFi_SSID`, `WiFi_IP`, `gateway_sn`, etc.) from API and WebSocket logs by default (set `VAILLANT_PLUS_FULL_LOG=1` to opt into full unredacted logs).
+
 ## v2.0.1 (2026-12-09)
 * [#81](https://github.com/daxingplay/home-assistant-vaillant-plus/issues/81) **A familyCONNECT gateway that reports itself like a vSMART is now set up as a gateway.** Some familyCONNECT VC 100p CN gateways report `platform` 0, the value a vSMART thermostat reports, so they got room temperature controls instead of the central heating flow temperature controls. The device's `WiFiGateway` verbose name is now checked first. Nothing changes for vSMART thermostats, or for gateways that were already recognised.
 
