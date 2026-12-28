@@ -25,5 +25,252 @@
                 "description": "Selecione o equipamento Vaillant que quer configurar. Cada equipamento é adicionado como uma entrada própria; repita para adicionar o seguinte. Os equipamentos marcados com ✓ já estão configurados, e escolhê-los de novo atualiza o login."
             }
         }
+    },
+    "entity": {
+        "sensor": {
+            "burn_status": {
+                "name": "Estado da combustão"
+            },
+            "burner_modulation": {
+                "name": "Modulação do queimador"
+            },
+            "ch_power": {
+                "name": "Potência do aquecimento central (bruto)"
+            },
+            "ch_start_times": {
+                "name": "Número de arranques do aquecimento central"
+            },
+            "ch_work_time": {
+                "name": "Tempo de funcionamento do aquecimento central"
+            },
+            "current_dhw_setpoint": {
+                "name": "Temperatura pretendida atual da água quente sanitária"
+            },
+            "dhw_power": {
+                "name": "Potência da água quente sanitária (bruto)"
+            },
+            "dhw_read_setpoint": {
+                "name": "Temperatura pretendida lida da água quente sanitária"
+            },
+            "dhw_setpoint": {
+                "name": "Temperatura pretendida da água quente sanitária"
+            },
+            "dhw_start_times": {
+                "name": "Número de arranques da água quente sanitária"
+            },
+            "dhw_work_time": {
+                "name": "Tempo de funcionamento da água quente sanitária"
+            },
+            "ebus_status": {
+                "name": "Estado do eBUS"
+            },
+            "fan_speed": {
+                "name": "Velocidade do ventilador"
+            },
+            "fan_status": {
+                "name": "Estado do ventilador"
+            },
+            "fault_list_1": {
+                "name": "Lista de avarias 1"
+            },
+            "fault_list_2": {
+                "name": "Lista de avarias 2"
+            },
+            "fault_list_3": {
+                "name": "Lista de avarias 3"
+            },
+            "fault_list_4": {
+                "name": "Lista de avarias 4"
+            },
+            "fault_list_5": {
+                "name": "Lista de avarias 5"
+            },
+            "flow_temperature": {
+                "name": "Temperatura de ida"
+            },
+            "flow_temperature_setpoint": {
+                "name": "Temperatura de ida pretendida"
+            },
+            "gas_ch_consumption_monthly": {
+                "name": "Consumo mensal de gás do aquecimento central"
+            },
+            "gas_ch_consumption_monthly_raw": {
+                "name": "Consumo mensal de gás do aquecimento central (bruto)"
+            },
+            "gas_ch_consumption_today": {
+                "name": "Consumo de gás de hoje do aquecimento central"
+            },
+            "gas_ch_consumption_today_raw": {
+                "name": "Consumo de gás de hoje do aquecimento central (bruto)"
+            },
+            "gas_ch_consumption_yearly": {
+                "name": "Consumo anual de gás do aquecimento central"
+            },
+            "gas_ch_consumption_yearly_raw": {
+                "name": "Consumo anual de gás do aquecimento central (bruto)"
+            },
+            "gas_ch_consumption_yesterday": {
+                "name": "Consumo de gás de ontem do aquecimento central"
+            },
+            "gas_ch_consumption_yesterday_raw": {
+                "name": "Consumo de gás de ontem do aquecimento central (bruto)"
+            },
+            "gas_consumption": {
+                "name": "Consumo de gás"
+            },
+            "gas_consumption_raw": {
+                "name": "Consumo de gás (bruto)"
+            },
+            "gas_dhw_consumption_monthly": {
+                "name": "Consumo mensal de gás da água quente sanitária"
+            },
+            "gas_dhw_consumption_monthly_raw": {
+                "name": "Consumo mensal de gás da água quente sanitária (bruto)"
+            },
+            "gas_dhw_consumption_today": {
+                "name": "Consumo de gás de hoje da água quente sanitária"
+            },
+            "gas_dhw_consumption_today_raw": {
+                "name": "Consumo de gás de hoje da água quente sanitária (bruto)"
+            },
+            "gas_dhw_consumption_yearly": {
+                "name": "Consumo anual de gás da água quente sanitária"
+            },
+            "gas_dhw_consumption_yearly_raw": {
+                "name": "Consumo anual de gás da água quente sanitária (bruto)"
+            },
+            "gas_dhw_consumption_yesterday": {
+                "name": "Consumo de gás de ontem da água quente sanitária"
+            },
+            "gas_dhw_consumption_yesterday_raw": {
+                "name": "Consumo de gás de ontem da água quente sanitária (bruto)"
+            },
+            "gateway_fault_list_1": {
+                "name": "Lista de avarias do gateway 1"
+            },
+            "gateway_fault_list_2": {
+                "name": "Lista de avarias do gateway 2"
+            },
+            "gateway_fault_list_3": {
+                "name": "Lista de avarias do gateway 3"
+            },
+            "gateway_fault_list_4": {
+                "name": "Lista de avarias do gateway 4"
+            },
+            "gateway_fault_list_5": {
+                "name": "Lista de avarias do gateway 5"
+            },
+            "heating_curve": {
+                "name": "Curva de aquecimento"
+            },
+            "heating_system_setting": {
+                "name": "Definição do sistema de aquecimento"
+            },
+            "indoor_temperature": {
+                "name": "Temperatura interior"
+            },
+            "lower_limitation_of_ch_setpoint": {
+                "name": "Limite inferior da temperatura pretendida do aquecimento central"
+            },
+            "lower_limitation_of_dhw_setpoint": {
+                "name": "Limite inferior da água quente sanitária"
+            },
+            "maintenance_remain_time": {
+                "name": "Tempo restante até à manutenção"
+            },
+            "modbus_status": {
+                "name": "Estado do Modbus"
+            },
+            "mode_setting_ch": {
+                "name": "Modo do aquecimento central"
+            },
+            "mode_setting_dhw": {
+                "name": "Modo da água quente sanitária"
+            },
+            "outdoor_temperature": {
+                "name": "Temperatura exterior"
+            },
+            "pump_status": {
+                "name": "Estado da bomba"
+            },
+            "return_temperature": {
+                "name": "Temperatura de retorno"
+            },
+            "room_temperature": {
+                "name": "Temperatura ambiente"
+            },
+            "room_temperature_setpoint_comfort": {
+                "name": "Temperatura ambiente pretendida no modo conforto"
+            },
+            "room_temperature_setpoint_eco": {
+                "name": "Temperatura ambiente pretendida no modo ECO"
+            },
+            "tank_temperature": {
+                "name": "Temperatura do depósito de água"
+            },
+            "upper_limitation_of_ch_setpoint": {
+                "name": "Limite superior da temperatura pretendida do aquecimento central"
+            },
+            "upper_limitation_of_dhw_setpoint": {
+                "name": "Limite superior da água quente sanitária"
+            },
+            "water_pressure": {
+                "name": "Pressão da água"
+            },
+            "wifi_rssi": {
+                "name": "RSSI do Wi-Fi"
+            }
+        },
+        "binary_sensor": {
+            "bmu_platform": {
+                "name": "Plataforma BMU"
+            },
+            "boiler_info3_bit0": {
+                "name": "Pedido de aquecimento da caldeira"
+            },
+            "boiler_info5_bit4": {
+                "name": "A caldeira precisa de mais água"
+            },
+            "circulation_enable": {
+                "name": "Circulação"
+            },
+            "enabled_dhw": {
+                "name": "Água quente sanitária"
+            },
+            "enabled_heating": {
+                "name": "Caldeira de aquecimento"
+            },
+            "heating_enable": {
+                "name": "Aquecimento"
+            },
+            "rf_status": {
+                "name": "Estado do eBus"
+            },
+            "warmstar_tank_loading_enable": {
+                "name": "Carregamento do depósito WarmStar"
+            },
+            "weather_compensation": {
+                "name": "Compensação climática"
+            }
+        },
+        "climate": {
+            "central_heating": {
+                "name": "Aquecimento central"
+            }
+        },
+        "water_heater": {
+            "domestic_hot_water": {
+                "name": "Água quente sanitária",
+                "state": {
+                    "on": "Ligado",
+                    "off": "Desligado"
+                }
+            }
+        },
+        "number": {
+            "indoor_temperature_setting": {
+                "name": "Temperatura interior pretendida"
+            }
+        }
     }
 }
