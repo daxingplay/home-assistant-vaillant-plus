@@ -6,7 +6,10 @@ from typing import Any
 
 from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate.const import (
+    PRESET_AWAY,
+    PRESET_BOOST,
     PRESET_COMFORT,
+    PRESET_NONE,
     ClimateEntityFeature,
     HVACAction,
     HVACMode,
@@ -36,7 +39,17 @@ BASE_FEATURES = (
     | ClimateEntityFeature.TURN_OFF
 )
 SUPPORTED_HVAC_MODES = [HVACMode.HEAT, HVACMode.OFF]
+VSMART_HVAC_MODES = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
 SUPPORTED_PRESET_MODES = [PRESET_COMFORT]
+NGB_PRESET_MODES = [PRESET_NONE, PRESET_BOOST, PRESET_AWAY]
+
+NGB_HYPER_MODE_ATTR = "ngb:CH_hyper_mode"
+NGB_RAPID_SETPOINT_ATTR = "ngb:CH_rapid_setpoint"
+NGB_AWAY_SETPOINT_ATTR = "ngb:CH_leaving_home_setpoint"
+
+NGB_HYPER_MODE_NONE = 0
+NGB_HYPER_MODE_BOOST = 1
+NGB_HYPER_MODE_AWAY = 2
 
 # `burn_status` while the burner fires for central heating: Vaillant status
 # code S.4. Hot water (S.14), pump/fan overrun and anti-cycling are not.
@@ -215,6 +228,12 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
         if hvac_mode == HVACMode.OFF:
             await self.send_commands({"Heating_Enable": False})
             self._mirror_heating_enable(False)
+        elif hvac_mode == HVACMode.AUTO:
+            await self.send_commands({
+                "Heating_Enable": True,
+                "Mode_Setting_CH": "Auto",
+            })
+            self._mirror_heating_enable(True)
         elif hvac_mode == HVACMode.HEAT:
             # Both families report Mode_Setting_CH: "Cruising", so both get it.
             await self.send_commands({
@@ -266,6 +285,25 @@ class VaillantVSmartClimate(VaillantClimate):
     # Unrecognised devices fall back to this class, so it is only created once
     # the device shows it has heating to control.
     _discovery_attrs = _heating_enable_attrs
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Return the list of available HVAC operation modes."""
+
+        return VSMART_HVAC_MODES
+
+    @property
+    def hvac_mode(self) -> HVACMode | None:
+        """Return currently selected HVAC operation mode."""
+
+        value = self._heating_enabled_value()
+        if value is None:
+            return None
+        if value == 1:
+            if self.get_device_attr("Mode_Setting_CH") == "Auto":
+                return HVACMode.AUTO
+            return HVACMode.HEAT
+        return HVACMode.OFF
 
     @property
     def supported_features(self) -> int:
@@ -338,6 +376,80 @@ class VaillantGatewayClimate(VaillantClimate):
         if burn_status == BURN_STATUS_HEATING:
             return HVACAction.HEATING
         return HVACAction.IDLE
+
+    @property
+    def _has_ngb_hyper_mode(self) -> bool:
+        """Return True when this gateway exposes NGB boost/away hyper modes."""
+
+        return NGB_HYPER_MODE_ATTR in self.device_attrs
+
+    @property
+    def supported_features(self) -> int:
+        """Return the flag of supported features for the gateway climate."""
+
+        if self._has_ngb_hyper_mode:
+            return BASE_FEATURES | ClimateEntityFeature.PRESET_MODE
+        return BASE_FEATURES
+
+    @property
+    def preset_modes(self) -> list[str] | None:
+        """Return the available NGB presets, or None on standard gateways."""
+
+        if self._has_ngb_hyper_mode:
+            return NGB_PRESET_MODES
+        return None
+
+    @property
+    def preset_mode(self) -> str | None:
+        """Return the active NGB preset mode."""
+
+        if not self._has_ngb_hyper_mode:
+            return None
+        raw = self.get_device_attr(NGB_HYPER_MODE_ATTR)
+        if raw == NGB_HYPER_MODE_BOOST:
+            return PRESET_BOOST
+        if raw == NGB_HYPER_MODE_AWAY:
+            return PRESET_AWAY
+        return PRESET_NONE
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Switch NGB rapid heating (boost) or leaving-home (away) mode."""
+
+        if not self._has_ngb_hyper_mode:
+            return
+
+        if preset_mode == PRESET_BOOST:
+            attrs: dict[str, Any] = {NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_BOOST}
+            rapid = valid_temperature(self.get_device_attr(NGB_RAPID_SETPOINT_ATTR))
+            if rapid is not None:
+                attrs[NGB_RAPID_SETPOINT_ATTR] = rapid
+            await self.send_commands(attrs)
+        elif preset_mode == PRESET_AWAY:
+            attrs = {NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_AWAY}
+            away = valid_temperature(self.get_device_attr(NGB_AWAY_SETPOINT_ATTR))
+            if away is not None:
+                attrs[NGB_AWAY_SETPOINT_ATTR] = away
+            await self.send_commands(attrs)
+        elif preset_mode == PRESET_NONE:
+            await self.send_commands({NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_NONE})
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Select new HVAC operation mode, clearing NGB hyper mode on OFF."""
+
+        if (
+            hvac_mode == HVACMode.OFF
+            and self._has_ngb_hyper_mode
+            and self.get_device_attr(NGB_HYPER_MODE_ATTR)
+            in (NGB_HYPER_MODE_BOOST, NGB_HYPER_MODE_AWAY)
+        ):
+            await self.send_commands({
+                "Heating_Enable": False,
+                NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_NONE,
+            })
+            self._mirror_heating_enable(False)
+            return
+
+        await super().async_set_hvac_mode(hvac_mode)
 
     @property
     def min_temp(self) -> float:

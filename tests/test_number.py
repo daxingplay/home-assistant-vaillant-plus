@@ -168,3 +168,75 @@ async def test_end_to_end_through_the_config_entry(hass, bypass_login):
         control.assert_awaited_once()
         assert control.await_args.args[-1] == {"indoor_temperature": 21}
         assert float(hass.states.get(number_id).state) == 21
+
+
+async def test_vsmart_eco_setpoint_discovered_and_writable(hass, device_api_client):
+    """vSMART exposes Room_Temperature_Setpoint_ECO as a writable number."""
+    _, added = await _setup(hass, device_api_client, platform=VSMART)
+
+    await _connect(
+        hass,
+        device_api_client,
+        {"Room_Temperature_Setpoint_ECO": 16.5, "ngb:CH_rapid_setpoint": 60},
+    )
+
+    assert len(added) == 1
+    number = added[0]
+    assert number.unique_id == "1_Room_Temperature_Setpoint_ECO"
+    number.update_from_latest_data(device_api_client.device_attrs)
+    assert number.native_value == 16.5
+    assert number.native_min_value == 5.0
+    assert number.native_max_value == 30.0
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await number.async_set_native_value(18.0)
+
+    control.assert_awaited_once_with({"Room_Temperature_Setpoint_ECO": 18.0})
+    assert number.native_value == 18.0
+
+
+async def test_gateway_ngb_setpoints_use_boiler_limits_and_write(
+    hass, device_api_client
+):
+    """NGB rapid/away flow setpoints follow boiler CH limits and fall back on sentinels."""
+    _, added = await _setup(hass, device_api_client, platform=GATEWAY)
+
+    await _connect(
+        hass,
+        device_api_client,
+        {
+            "Room_Temperature_Setpoint_ECO": 16,
+            "ngb:CH_rapid_setpoint": 60,
+            "ngb:CH_leaving_home_setpoint": 35,
+            "Lower_Limitation_of_CH_Setpoint": 32,
+            "Upper_Limitation_of_CH_Setpoint": 65,
+        },
+    )
+
+    by_key = {entity.entity_description.key: entity for entity in added}
+    assert set(by_key) == {"ngb:CH_rapid_setpoint", "ngb:CH_leaving_home_setpoint"}
+
+    rapid = by_key["ngb:CH_rapid_setpoint"]
+    rapid.update_from_latest_data(device_api_client.device_attrs)
+    assert rapid.native_value == 60
+    assert rapid.native_min_value == 32.0
+    assert rapid.native_max_value == 65.0
+
+    # Sentinel boiler limits fall back to 30..75.
+    device_api_client._device_attrs["Lower_Limitation_of_CH_Setpoint"] = 127.5
+    device_api_client._device_attrs["Upper_Limitation_of_CH_Setpoint"] = 255
+    assert rapid.native_min_value == 30.0
+    assert rapid.native_max_value == 75.0
+
+    away = by_key["ngb:CH_leaving_home_setpoint"]
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await away.async_set_native_value(38.5)
+
+    control.assert_awaited_once_with({"ngb:CH_leaving_home_setpoint": 38.5})
+    assert away.native_value == 38.5

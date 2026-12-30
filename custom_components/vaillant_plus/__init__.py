@@ -25,7 +25,10 @@ from .const import (
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.SENSOR,
+    Platform.SELECT,
+    Platform.SWITCH,
     Platform.WATER_HEATER,
     Platform.NUMBER,
 ]

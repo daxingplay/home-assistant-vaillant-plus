@@ -243,6 +243,24 @@
             "heating_enable": {
                 "name": "Heating"
             },
+            "ngb_ch_timing_active": {
+                "name": "Central heating schedule active"
+            },
+            "ngb_dhw_timing_active": {
+                "name": "Domestic hot water schedule active"
+            },
+            "ngb_legionella_func_active": {
+                "name": "Legionella protection active"
+            },
+            "ngb_legionella_func_enable": {
+                "name": "Legionella protection enabled"
+            },
+            "ngb_zcw_enable": {
+                "name": "Zero-cold-water circulation"
+            },
+            "ngb_zcw_timing_active": {
+                "name": "Zero-cold-water schedule active"
+            },
             "rf_status": {
                 "name": "EBus status"
             },
@@ -251,6 +269,14 @@
             },
             "weather_compensation": {
                 "name": "Weather compensation"
+            }
+        },
+        "button": {
+            "circulation_request": {
+                "name": "One-shot hot water circulation"
+            },
+            "ngb_zcw_one_shot": {
+                "name": "Zero-cold-water preheat"
             }
         },
         "climate": {
@@ -270,6 +296,57 @@
         "number": {
             "indoor_temperature_setting": {
                 "name": "Indoor temperature setting"
+            },
+            "ngb_ch_leaving_home_setpoint": {
+                "name": "Away heating setpoint"
+            },
+            "ngb_ch_rapid_setpoint": {
+                "name": "Rapid heating setpoint"
+            },
+            "room_temperature_setpoint_eco_setting": {
+                "name": "ECO room temperature setpoint"
+            }
+        },
+        "select": {
+            "dhw_function": {
+                "name": "Domestic hot water function",
+                "state": {
+                    "none": "None",
+                    "tank_loading": "Tank loading",
+                    "warmstart": "Warmstart"
+                }
+            },
+            "heating_curve": {
+                "name": "Heating curve"
+            },
+            "heating_system_setting": {
+                "name": "Heating system",
+                "state": {
+                    "floor_heating": "Floor heating",
+                    "radiator": "Radiator"
+                }
+            },
+            "mode_setting_dhw": {
+                "name": "Domestic hot water mode",
+                "state": {
+                    "active": "Active",
+                    "auto": "Auto",
+                    "cruising": "Cruising"
+                }
+            }
+        },
+        "switch": {
+            "ngb_ch_weather_compensation": {
+                "name": "Weather compensation"
+            },
+            "ngb_soaping_mode": {
+                "name": "Comfort wash"
+            },
+            "ngb_zcw_24h": {
+                "name": "24h zero-cold-water circulation"
+            },
+            "weather_compensation": {
+                "name": "Weather compensation"
             }
         }
     }

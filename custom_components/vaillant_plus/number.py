@@ -1,13 +1,16 @@
-"""Vaillant number entities: settings that are not part of a climate.
+"""Vaillant number entities: writable numeric settings outside climate/water heater.
 
-A gateway reports `indoor_temperature`: a paired room sensor's reading, or,
-without one, the indoor temperature weather compensation works with, which the
-Vaillant app lets the user set (issue #66). Which one a gateway has cannot be
-told from the value, so every gateway with a boiler gets the setting and the
-user decides whether to use it.
+* `indoor_temperature` (gateway with boiler): a paired room sensor's reading, or,
+  without one, the indoor temperature weather compensation works with, which the
+  Vaillant app lets the user set (issue #66).
+* `Room_Temperature_Setpoint_ECO` (vSMART): ECO room temperature setpoint used
+  during off-peak schedule periods.
+* `ngb:CH_rapid_setpoint` / `ngb:CH_leaving_home_setpoint` (NGB boiler gateway):
+  target flow temperatures for Rapid Heating (boost) and Leaving Home (away) modes.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import logging
 from typing import Any
 
@@ -17,7 +20,7 @@ from homeassistant.components.number import (
     NumberEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -31,10 +34,25 @@ from .utils import valid_temperature
 _LOGGER = logging.getLogger(__name__)
 
 INDOOR_TEMPERATURE = "indoor_temperature"
+ROOM_TEMP_SETPOINT_ECO = "Room_Temperature_Setpoint_ECO"
+NGB_CH_RAPID_SETPOINT = "ngb:CH_rapid_setpoint"
+NGB_CH_LEAVING_HOME_SETPOINT = "ngb:CH_leaving_home_setpoint"
 
-NUMBER_DESCRIPTIONS = (
-    # The gateway reports no limits for it, so the usual room setpoint range.
-    NumberEntityDescription(
+
+@dataclass(frozen=True)
+class VaillantNumberEntityDescription(NumberEntityDescription):
+    """Describe a writable Vaillant numeric setting."""
+
+    device_type: VaillantDeviceType = VaillantDeviceType.GATEWAY
+    require_ebus: bool = False
+    min_attr: str | None = None
+    max_attr: str | None = None
+
+
+NUMBER_DESCRIPTIONS: tuple[VaillantNumberEntityDescription, ...] = (
+    # Kept first for backward compatibility with tests referencing NUMBER_DESCRIPTIONS[0].
+    # The gateway reports no limits for it, so the usual room setpoint range applies.
+    VaillantNumberEntityDescription(
         key=INDOOR_TEMPERATURE,
         name="Indoor temperature setting",
         translation_key="indoor_temperature_setting",
@@ -43,6 +61,48 @@ NUMBER_DESCRIPTIONS = (
         native_min_value=5.0,
         native_max_value=30.0,
         native_step=0.5,
+        device_type=VaillantDeviceType.GATEWAY,
+        require_ebus=True,
+    ),
+    VaillantNumberEntityDescription(
+        key=ROOM_TEMP_SETPOINT_ECO,
+        name="ECO room temperature setpoint",
+        translation_key="room_temperature_setpoint_eco_setting",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=5.0,
+        native_max_value=30.0,
+        native_step=0.5,
+        entity_category=EntityCategory.CONFIG,
+        device_type=VaillantDeviceType.VSMART,
+    ),
+    VaillantNumberEntityDescription(
+        key=NGB_CH_RAPID_SETPOINT,
+        name="Rapid heating setpoint",
+        translation_key="ngb_ch_rapid_setpoint",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=30.0,
+        native_max_value=75.0,
+        native_step=0.5,
+        entity_category=EntityCategory.CONFIG,
+        device_type=VaillantDeviceType.GATEWAY,
+        min_attr="Lower_Limitation_of_CH_Setpoint",
+        max_attr="Upper_Limitation_of_CH_Setpoint",
+    ),
+    VaillantNumberEntityDescription(
+        key=NGB_CH_LEAVING_HOME_SETPOINT,
+        name="Away heating setpoint",
+        translation_key="ngb_ch_leaving_home_setpoint",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=30.0,
+        native_max_value=75.0,
+        native_step=0.5,
+        entity_category=EntityCategory.CONFIG,
+        device_type=VaillantDeviceType.GATEWAY,
+        min_attr="Lower_Limitation_of_CH_Setpoint",
+        max_attr="Upper_Limitation_of_CH_Setpoint",
     ),
 )
 
@@ -54,25 +114,28 @@ async def async_setup_entry(
     device_id = entry.data.get(CONF_DID)
     client: VaillantClient = hass.data[DOMAIN][API_CLIENT][entry.entry_id]
 
-    added_entities: list[str] = []
+    added_entities: set[str] = set()
 
     @callback
     def async_new_entities(device_attrs: dict[str, Any]) -> None:
-        if added_entities:
-            return
-        if resolve_device_type(client.device) is not VaillantDeviceType.GATEWAY:
-            return
-        if INDOOR_TEMPERATURE not in device_attrs:
-            return
+        device_type = resolve_device_type(client.device)
+        new_entities: list[VaillantNumberEntity] = []
 
-        # Without a boiler on the bus there is nothing for it to act on.
-        if device_attrs.get("ebus_status") == 0:
-            return
+        for description in NUMBER_DESCRIPTIONS:
+            if description.key in added_entities:
+                continue
+            if description.device_type is not device_type:
+                continue
+            if description.key not in device_attrs:
+                continue
+            if description.require_ebus and device_attrs.get("ebus_status") == 0:
+                continue
 
-        added_entities.append(INDOOR_TEMPERATURE)
-        async_add_entities(
-            [VaillantNumberEntity(client, description) for description in NUMBER_DESCRIPTIONS]
-        )
+            added_entities.add(description.key)
+            new_entities.append(VaillantNumberEntity(client, description))
+
+        if new_entities:
+            async_add_entities(new_entities)
 
     async_register_discovery(hass, device_id, client, async_new_entities)
 
@@ -80,14 +143,15 @@ async def async_setup_entry(
 
 
 class VaillantNumberEntity(VaillantEntity, NumberEntity):
-    """A writable Vaillant setting."""
+    """A writable Vaillant numeric setting."""
 
     _attr_has_entity_name = True
+    entity_description: VaillantNumberEntityDescription
 
     def __init__(
         self,
         client: VaillantClient,
-        description: NumberEntityDescription,
+        description: VaillantNumberEntityDescription,
     ) -> None:
         super().__init__(client)
         self.entity_description = description
@@ -97,13 +161,35 @@ class VaillantNumberEntity(VaillantEntity, NumberEntity):
         """Return a unique ID."""
         return f"{self.device.id}_{self.entity_description.key}"
 
+    @property
+    def native_min_value(self) -> float:
+        """Return the minimum value, preferring boiler-reported limits."""
+        if self.entity_description.min_attr:
+            value = valid_temperature(
+                self.get_device_attr(self.entity_description.min_attr)
+            )
+            if value is not None:
+                return float(value)
+        return float(self.entity_description.native_min_value)
+
+    @property
+    def native_max_value(self) -> float:
+        """Return the maximum value, preferring boiler-reported limits."""
+        if self.entity_description.max_attr:
+            value = valid_temperature(
+                self.get_device_attr(self.entity_description.max_attr)
+            )
+            if value is not None:
+                return float(value)
+        return float(self.entity_description.native_max_value)
+
     @callback
     def update_from_latest_data(self, data: dict[str, Any]) -> None:
         """Update the entity from the latest data."""
         key = self.entity_description.key
         if key not in data:
             return
-        # 255 until it is first set: unknown, but still settable.
+        # 255 / 127.5 until set: unknown, but still settable.
         self._attr_native_value = valid_temperature(data.get(key))
 
     async def async_set_native_value(self, value: float) -> None:

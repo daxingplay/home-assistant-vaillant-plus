@@ -243,6 +243,24 @@
             "heating_enable": {
                 "name": "暖气开启状态"
             },
+            "ngb_ch_timing_active": {
+                "name": "采暖定时生效中"
+            },
+            "ngb_dhw_timing_active": {
+                "name": "生活热水定时生效中"
+            },
+            "ngb_legionella_func_active": {
+                "name": "防军团菌杀菌运行中"
+            },
+            "ngb_legionella_func_enable": {
+                "name": "防军团菌功能已启用"
+            },
+            "ngb_zcw_enable": {
+                "name": "零冷水循环"
+            },
+            "ngb_zcw_timing_active": {
+                "name": "零冷水定时生效中"
+            },
             "rf_status": {
                 "name": "eBUS 连接状态"
             },
@@ -251,6 +269,14 @@
             },
             "weather_compensation": {
                 "name": "气候补偿状态"
+            }
+        },
+        "button": {
+            "circulation_request": {
+                "name": "单次热水循环"
+            },
+            "ngb_zcw_one_shot": {
+                "name": "单次零冷水预热"
             }
         },
         "climate": {
@@ -270,6 +296,57 @@
         "number": {
             "indoor_temperature_setting": {
                 "name": "室内温度设定"
+            },
+            "ngb_ch_leaving_home_setpoint": {
+                "name": "离家模式采暖温度"
+            },
+            "ngb_ch_rapid_setpoint": {
+                "name": "速热模式采暖温度"
+            },
+            "room_temperature_setpoint_eco_setting": {
+                "name": "ECO 模式室温设定"
+            }
+        },
+        "select": {
+            "dhw_function": {
+                "name": "生活热水功能",
+                "state": {
+                    "none": "无",
+                    "tank_loading": "水箱加热",
+                    "warmstart": "热启动"
+                }
+            },
+            "heating_curve": {
+                "name": "采暖曲线"
+            },
+            "heating_system_setting": {
+                "name": "采暖系统",
+                "state": {
+                    "floor_heating": "地暖",
+                    "radiator": "暖气片"
+                }
+            },
+            "mode_setting_dhw": {
+                "name": "生活热水模式",
+                "state": {
+                    "active": "持续开启",
+                    "auto": "定时",
+                    "cruising": "巡航"
+                }
+            }
+        },
+        "switch": {
+            "ngb_ch_weather_compensation": {
+                "name": "气候补偿"
+            },
+            "ngb_soaping_mode": {
+                "name": "涂抹模式"
+            },
+            "ngb_zcw_24h": {
+                "name": "24 小时零冷水"
+            },
+            "weather_compensation": {
+                "name": "气候补偿"
             }
         }
     }
