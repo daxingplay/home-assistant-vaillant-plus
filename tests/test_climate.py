@@ -5,8 +5,11 @@ import pytest
 
 from homeassistant.components.climate.const import (
     ClimateEntityFeature,
+    PRESET_AWAY,
+    PRESET_BOOST,
     PRESET_COMFORT,
     PRESET_ECO,
+    PRESET_NONE,
     HVACAction,
     HVACMode,
 )
@@ -274,7 +277,7 @@ async def test_setup_creates_the_entity_for_the_resolved_family(
     device list says what it is.
     """
     from homeassistant.helpers.dispatcher import async_dispatcher_send
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus.climate import async_setup_entry
     from custom_components.vaillant_plus.const import (
@@ -305,7 +308,7 @@ async def test_setup_creates_the_entity_for_the_resolved_family(
 
 
 async def _setup_climate(hass, device_api_client, platform):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus.climate import async_setup_entry
     from custom_components.vaillant_plus.const import API_CLIENT, DISPATCHERS, DOMAIN
@@ -574,3 +577,131 @@ async def test_climate_native_temperature_properties(hass, device_api_client):
             assert getattr(climate, legacy_attr) == getattr(
                 climate, f"native_{legacy_attr}"
             )
+
+
+async def test_vsmart_supports_hvac_mode_auto(hass, device_api_client):
+    """vSMART exposes HVACMode.AUTO mapped to Mode_Setting_CH='Auto'."""
+    device_api_client._device_attrs = {
+        "Heating_Enable": 0,
+        "Enabled_Heating": 0,
+        "Mode_Setting_CH": "Auto",
+        "Room_Temperature": 20.5,
+        "Room_Temperature_Setpoint_Comfort": 22,
+    }
+    climate = VaillantVSmartClimate(device_api_client)
+
+    assert HVACMode.AUTO in climate.hvac_modes
+    # Disabled heating is still OFF even when Mode_Setting_CH is Auto.
+    assert climate.hvac_mode == HVACMode.OFF
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.AUTO)
+
+    control.assert_awaited_once_with({
+        "Heating_Enable": True,
+        "Mode_Setting_CH": "Auto",
+    })
+    assert climate.hvac_mode == HVACMode.AUTO
+    assert device_api_client.device_attrs["Enabled_Heating"] == 1
+
+    # Switching back to HEAT restores Cruising mode.
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.HEAT)
+
+    control.assert_awaited_once_with({
+        "Heating_Enable": True,
+        "Mode_Setting_CH": "Cruising",
+    })
+    assert climate.hvac_mode == HVACMode.HEAT
+
+
+async def test_gateway_ngb_presets(hass, device_api_client):
+    """An NGB gateway exposes boost (rapid) and away (leaving home) presets."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "ngb:CH_hyper_mode": 0,
+        "ngb:CH_rapid_setpoint": 60,
+        "ngb:CH_leaving_home_setpoint": 35,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+
+    assert climate.supported_features & ClimateEntityFeature.PRESET_MODE
+    assert climate.preset_modes == [PRESET_NONE, PRESET_BOOST, PRESET_AWAY]
+    assert climate.preset_mode == PRESET_NONE
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_preset_mode(PRESET_BOOST)
+        control.assert_awaited_with({
+            "ngb:CH_hyper_mode": 1,
+            "ngb:CH_rapid_setpoint": 60,
+        })
+        assert climate.preset_mode == PRESET_BOOST
+
+        await climate.async_set_preset_mode(PRESET_AWAY)
+        control.assert_awaited_with({
+            "ngb:CH_hyper_mode": 2,
+            "ngb:CH_leaving_home_setpoint": 35,
+        })
+        assert climate.preset_mode == PRESET_AWAY
+
+        await climate.async_set_preset_mode(PRESET_NONE)
+        control.assert_awaited_with({"ngb:CH_hyper_mode": 0})
+        assert climate.preset_mode == PRESET_NONE
+
+
+async def test_gateway_ngb_presets_omit_invalid_setpoints(hass, device_api_client):
+    """Sentinel or absent rapid/away setpoints are not sent when switching preset."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "ngb:CH_hyper_mode": 0,
+        "ngb:CH_rapid_setpoint": 127.5,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_preset_mode(PRESET_BOOST)
+        control.assert_awaited_with({"ngb:CH_hyper_mode": 1})
+
+        await climate.async_set_preset_mode(PRESET_AWAY)
+        control.assert_awaited_with({"ngb:CH_hyper_mode": 2})
+
+
+@pytest.mark.parametrize(
+    ("hyper_mode", "expected_payload"),
+    [
+        (1, {"Heating_Enable": False, "ngb:CH_hyper_mode": 0}),
+        (2, {"Heating_Enable": False, "ngb:CH_hyper_mode": 0}),
+        (0, {"Heating_Enable": False}),
+    ],
+)
+async def test_gateway_turn_off_clears_active_ngb_hyper_mode(
+    hass, device_api_client, hyper_mode, expected_payload
+):
+    """Turning off heating while boost/away is active clears ngb:CH_hyper_mode."""
+    device_api_client._device_attrs = {
+        **GATEWAY_ATTRS,
+        "ngb:CH_hyper_mode": hyper_mode,
+    }
+    climate = VaillantGatewayClimate(device_api_client)
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await climate.async_set_hvac_mode(HVACMode.OFF)
+
+    control.assert_awaited_once_with(expected_payload)
+    assert climate.hvac_mode == HVACMode.OFF
+    assert climate.preset_mode == PRESET_NONE

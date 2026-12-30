@@ -117,6 +117,53 @@ BINARY_SENSOR_DESCRIPTIONS = (
         entity_category=EntityCategory.DIAGNOSTIC,
         on_state=True,
     ),
+    VaillantBinarySensorDescription(
+        key="ngb:legionella_func_enable",
+        name="Legionella protection enabled",
+        translation_key="ngb_legionella_func_enable",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
+    VaillantBinarySensorDescription(
+        key="ngb:legionella_func_active",
+        name="Legionella protection active",
+        translation_key="ngb_legionella_func_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
+    VaillantBinarySensorDescription(
+        key="ngb:ZCW_enable",
+        name="Zero-cold-water circulation",
+        translation_key="ngb_zcw_enable",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
+    VaillantBinarySensorDescription(
+        key="ngb:CH_timing_active",
+        name="Central heating schedule active",
+        translation_key="ngb_ch_timing_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
+    VaillantBinarySensorDescription(
+        key="ngb:DHW_timing_active",
+        name="Domestic hot water schedule active",
+        translation_key="ngb_dhw_timing_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
+    VaillantBinarySensorDescription(
+        key="ngb:ZCW_timing_active",
+        name="Zero-cold-water schedule active",
+        translation_key="ngb_zcw_timing_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        on_state=1,
+    ),
 )
 
 

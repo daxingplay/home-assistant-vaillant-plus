@@ -83,6 +83,12 @@ jobs:
           - python-version: "3.14"
             # Home Assistant 2026.10.4
             pytest-homeassistant-custom-component-version: 0.13.375
+          - python-version: "3.14"
+            # Home Assistant 2026.11.3
+            pytest-homeassistant-version: 2026.11.3
+          - python-version: "3.14"
+            # Home Assistant 2026.12.4
+            pytest-homeassistant-version: 2026.12.4
     steps:
       - name: Check out code from GitHub
         uses: "actions/checkout@v7"
@@ -92,8 +98,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install requirements
         run: |
-          sed -i 's/pytest-homeassistant-custom-component==[0-9]*\.[0-9]*\.[0-9]*/pytest-homeassistant-custom-component==${{ matrix.pytest-homeassistant-custom-component-version }}/g' requirements_test.txt
-          python3 -m pip install -r requirements_test.txt
+          if [[ -n "${{ matrix.pytest-homeassistant-version }}" ]]; then
+            sed -i 's/pytest-homeassistant-custom-component==[0-9]*\.[0-9]*\.[0-9]*/pytest-homeassistant==${{ matrix.pytest-homeassistant-version }}/g' requirements_test.txt
+            python3 -m pip install -r requirements_test.txt pytest-cov pytest-timeout
+          else
+            sed -i 's/pytest-homeassistant-custom-component==[0-9]*\.[0-9]*\.[0-9]*/pytest-homeassistant-custom-component==${{ matrix.pytest-homeassistant-custom-component-version }}/g' requirements_test.txt
+            python3 -m pip install -r requirements_test.txt
+          fi
           # Pin josepy<2 only for Python 3.12 + pytest-homeassistant-custom-component>=0.13.128
           # (acme uses ComparableX509, removed in josepy 2.0)
           if [[ "${{ matrix.python-version }}" == "3.12" ]] && [[ "$(printf '%s\n' "0.13.128" "${{ matrix.pytest-homeassistant-custom-component-version }}" | sort -V | tail -1)" == "${{ matrix.pytest-homeassistant-custom-component-version }}" ]]; then
@@ -104,6 +115,12 @@ jobs:
           # matrix entries pinning such an aiodns need the older pycares.
           if python3 -c "import sys; from importlib.metadata import version; from packaging.version import Version; sys.exit(0 if Version(version('aiodns')) < Version('3.6') else 1)"; then
             python3 -m pip install 'pycares<5'
+          fi
+          # habluetooth 10 removed habluetooth.util.recover_adapter, which
+          # older pytest-homeassistant(-custom-component) releases still patch
+          # in mock_bluetooth_adapters.
+          if python3 -c "import importlib, importlib.util, pathlib, sys, habluetooth.util; mods = [importlib.import_module(f'{p}.plugins') for p in ('pytest_homeassistant', 'pytest_homeassistant_custom_component') if importlib.util.find_spec(p)]; sys.exit(0 if not hasattr(habluetooth.util, 'recover_adapter') and any('habluetooth.util.recover_adapter' in pathlib.Path(m.__file__).read_text() for m in mods) else 1)" 2>/dev/null; then
+            python3 -m pip install 'habluetooth<10'
           fi
       - name: Run tests
         run: |

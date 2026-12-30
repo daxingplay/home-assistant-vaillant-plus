@@ -10,7 +10,7 @@ from unittest.mock import patch
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .common import MockConfigEntry
 from vaillant_plus_cn_api import EVT_DEVICE_ATTR_UPDATE, Device
 
 from custom_components.vaillant_plus import async_setup

@@ -1,5 +1,5 @@
 """Tests for config entry diagnostics."""
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .common import MockConfigEntry
 
 from custom_components.vaillant_plus.const import API_CLIENT, DISPATCHERS, DOMAIN
 from custom_components.vaillant_plus.diagnostics import (

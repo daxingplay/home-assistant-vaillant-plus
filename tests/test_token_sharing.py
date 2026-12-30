@@ -168,7 +168,7 @@ async def test_failed_setup_closes_its_client(hass, bypass_login, bypass_get_dev
     """A setup that fails after the client is built must not leave it
     subscribed: every retry would add another client adopting tokens."""
     from homeassistant.config_entries import ConfigEntryState
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus import async_setup
     from custom_components.vaillant_plus.client import VaillantClient
