@@ -117,9 +117,9 @@ jobs:
             python3 -m pip install 'pycares<5'
           fi
           # habluetooth 10 removed habluetooth.util.recover_adapter, which
-          # older pytest-homeassistant-custom-component releases still patch
+          # older pytest-homeassistant(-custom-component) releases still patch
           # in mock_bluetooth_adapters.
-          if python3 -c "import pathlib, sys, habluetooth.util, pytest_homeassistant_custom_component.plugins as p; sys.exit(0 if not hasattr(habluetooth.util, 'recover_adapter') and 'habluetooth.util.recover_adapter' in pathlib.Path(p.__file__).read_text() else 1)" 2>/dev/null; then
+          if python3 -c "import importlib, importlib.util, pathlib, sys, habluetooth.util; mods = [importlib.import_module(f'{p}.plugins') for p in ('pytest_homeassistant', 'pytest_homeassistant_custom_component') if importlib.util.find_spec(p)]; sys.exit(0 if not hasattr(habluetooth.util, 'recover_adapter') and any('habluetooth.util.recover_adapter' in pathlib.Path(m.__file__).read_text() for m in mods) else 1)" 2>/dev/null; then
             python3 -m pip install 'habluetooth<10'
           fi
       - name: Run tests
