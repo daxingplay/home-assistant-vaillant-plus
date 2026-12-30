@@ -132,6 +132,7 @@ jobs:
             --cov custom_components.vaillant_plus \
             -o console_output_style=count \
             -p no:sugar \
+            -p no:respx \
             tests
           coverage lcov
       - name: Upload Coverage Results
