@@ -277,7 +277,7 @@ async def test_setup_creates_the_entity_for_the_resolved_family(
     device list says what it is.
     """
     from homeassistant.helpers.dispatcher import async_dispatcher_send
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus.climate import async_setup_entry
     from custom_components.vaillant_plus.const import (
@@ -308,7 +308,7 @@ async def test_setup_creates_the_entity_for_the_resolved_family(
 
 
 async def _setup_climate(hass, device_api_client, platform):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus.climate import async_setup_entry
     from custom_components.vaillant_plus.const import API_CLIENT, DISPATCHERS, DOMAIN

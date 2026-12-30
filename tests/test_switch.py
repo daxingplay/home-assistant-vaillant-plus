@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .common import MockConfigEntry
 
 from custom_components.vaillant_plus.const import (
     API_CLIENT,

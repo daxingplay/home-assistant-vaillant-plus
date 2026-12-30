@@ -5,7 +5,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult, FlowResultType
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .common import MockConfigEntry
 from vaillant_plus_cn_api import Device
 
 from custom_components.vaillant_plus.const import CONF_DID, CONF_TOKEN, DOMAIN

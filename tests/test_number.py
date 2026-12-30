@@ -15,7 +15,7 @@ from homeassistant.const import STATE_UNKNOWN
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from .common import MockConfigEntry
 from vaillant_plus_cn_api import Device
 
 from custom_components.vaillant_plus.const import (

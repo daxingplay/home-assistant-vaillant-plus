@@ -15,6 +15,7 @@
 # See here for more info: https://docs.pytest.org/en/latest/fixture.html (note that
 # pytest includes fixtures OOB which you can use as defined on this page)
 
+import importlib.util
 from unittest.mock import patch, MagicMock, AsyncMock
 
 import pytest
@@ -28,7 +29,10 @@ from vaillant_plus_cn_api import (
 
 from .const import MOCK_PASSWORD, MOCK_USERNAME
 
-pytest_plugins = "pytest_homeassistant_custom_component"
+# `pytest-homeassistant` (>= 2026.11) registers itself via a pytest11 entry point;
+# `pytest-homeassistant-custom-component` (<= 2026.10) is loaded explicitly.
+if importlib.util.find_spec("pytest_homeassistant_custom_component") is not None:
+    pytest_plugins = "pytest_homeassistant_custom_component"
 
 # Global patch for pycares.Channel to prevent _run_safe_shutdown_loop thread creation.
 # This thread causes test failures in older versions of pytest-homeassistant-custom-component

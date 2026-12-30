@@ -109,7 +109,7 @@ async def test_binary_sensor_boiler_info5_bit4(device_api_client):
 async def test_ngb_binary_sensors_discovery_and_state(hass, device_api_client):
     """NGB diagnostic binary sensors are discovered when reported and track 1/0."""
     from homeassistant.helpers.dispatcher import async_dispatcher_send
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from .common import MockConfigEntry
 
     from custom_components.vaillant_plus.binary_sensor import async_setup_entry
     from custom_components.vaillant_plus.const import (
