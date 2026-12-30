@@ -1,6 +1,16 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.1.0 (2026-12-30)
+* **vSMART `AUTO` HVAC mode & ECO room setpoint.** vSMART thermostats now expose `HVACMode.AUTO` (mapped to `Mode_Setting_CH: "Auto"`) alongside `HEAT` and `OFF`, plus a writable `Room_Temperature_Setpoint_ECO` number entity (5–30 °C, 0.5 °C step).
+* **NGB boiler presets & setpoints on familyCONNECT gateways.** Gateways reporting `ngb:CH_hyper_mode` now advertise `none`, `boost` (Rapid Heating), and `away` (Leaving Home) presets on the central heating climate entity, alongside writable `ngb:CH_rapid_setpoint` and `ngb:CH_leaving_home_setpoint` number entities honoring the boiler's reported central heating limits (with 30–75 °C fallback). Standard gateways without NGB hyper mode are unchanged.
+* **New writable `select`, `switch`, and `button` controls.**
+  * `select`: `Heating_Curve` (0.2–4), `Heating_System_Setting` (`radiator` / `floor_heating`), `DHW_Function` (`none` / `tank_loading` / `warmstart`), and `Mode_Setting_DHW` (`auto` / `cruising` / `active`).
+  * `switch`: `Weather_compensation` / `ngb:CH_weather_compensation`, `ngb:soaping_mode` (Comfort wash), and `ngb:ZCW_24h` (24h zero-cold-water circulation).
+  * `button`: `ngb:ZCW_one_shot` (one-shot zero-cold-water preheat) and `Circulation_request` (one-shot hot water circulation).
+* **New NGB diagnostic binary sensors.** Added `ngb:legionella_func_enable`, `ngb:legionella_func_active`, `ngb:ZCW_enable`, `ngb:CH_timing_active`, `ngb:DHW_timing_active`, and `ngb:ZCW_timing_active`.
+* **Full English and Simplified Chinese translations** for all new entities and select states, and CI test coverage extended through Home Assistant 2026.11 and 2026.12.
+
 ## v2.0.2 (2026-12-18)
 * **No more deprecation warnings on Home Assistant 2026.11+.** The `climate` and `water_heater` entities now implement `native_temperature_unit`, `native_current_temperature`, and `native_target_temperature` (and keep the legacy aliases on Home Assistant 2024.2–2026.10).
 * **Cleaner and safer debug logs.** Outbound control commands are now logged concisely at `DEBUG` in `VaillantClient` without the device ID.
