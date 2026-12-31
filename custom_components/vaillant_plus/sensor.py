@@ -26,6 +26,7 @@ from .client import VaillantClient
 from .const import CONF_DID, DOMAIN, API_CLIENT
 from .discovery import async_register_discovery
 from .entity import VaillantEntity
+from .faults import FAULT_LIST_KEYS, is_active_fault_code, lookup_fault_info
 from .utils import decode_gas_consumption, valid_temperature
 
 _LOGGER = logging.getLogger(__name__)
@@ -571,6 +572,18 @@ class VaillantSensorEntity(VaillantEntity, SensorEntity):
         """Return a unique ID."""
         return f"{self.device.id}_{self.entity_description.key}"
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return human-readable fault details when a fault code is active."""
+        if self.entity_description.key not in FAULT_LIST_KEYS:
+            return None
+        return lookup_fault_info(self._attr_native_value, self._client.fault_codes)
+
+    async def _async_load_fault_codes(self) -> None:
+        """Load the fault code table in the background and refresh state."""
+        if await self._client.async_ensure_fault_codes() and self.hass is not None:
+            self.async_write_ha_state()
+
     @callback
     def update_from_latest_data(self, data: dict[str, Any]) -> None:
         """Update the entity from the latest data."""
@@ -592,3 +605,11 @@ class VaillantSensorEntity(VaillantEntity, SensorEntity):
         if self.entity_description.key in GAS_CONSUMPTION_KEYS:
             value = decode_gas_consumption(value)
         self._attr_native_value = value
+
+        if (
+            self.entity_description.key in FAULT_LIST_KEYS
+            and is_active_fault_code(value)
+            and not self._client.fault_codes
+            and self.hass is not None
+        ):
+            self.hass.async_create_task(self._async_load_fault_codes())

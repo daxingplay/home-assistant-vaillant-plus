@@ -43,6 +43,7 @@ DOMAINS = {
     "number": ("number", "NUMBER_DESCRIPTIONS"),
     "select": ("select", "SELECT_DESCRIPTIONS"),
     "switch": ("switch", "SWITCH_DESCRIPTIONS"),
+    "update": ("update", "UPDATE_DESCRIPTIONS"),
 }
 
 

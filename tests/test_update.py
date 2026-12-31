@@ -1,0 +1,142 @@
+"""Tests for Vaillant OTA firmware update platform."""
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from vaillant_plus_cn_api import InvalidAuthError, RequestError, Token
+
+from custom_components.vaillant_plus.const import (
+    API_CLIENT,
+    DISPATCHERS,
+    DOMAIN,
+    EVT_DEVICE_CONNECTED,
+)
+from custom_components.vaillant_plus.update import (
+    UPDATE_DESCRIPTIONS,
+    VaillantUpdateEntity,
+    async_setup_entry,
+)
+
+from .common import MockConfigEntry
+
+
+async def _setup(hass, device_api_client):
+    entry = MockConfigEntry(domain=DOMAIN, data={"did": "1"}, entry_id="1")
+    entry.add_to_hass(hass)
+    hass.data.setdefault(DOMAIN, {API_CLIENT: {}, DISPATCHERS: {}})
+    hass.data[DOMAIN][API_CLIENT][entry.entry_id] = device_api_client
+    hass.data[DOMAIN][DISPATCHERS]["1"] = []
+
+    added = []
+    await async_setup_entry(hass, entry, added.extend)
+    return added
+
+
+async def test_update_entity_discovery_and_deduplication(hass, device_api_client):
+    """One firmware update entity is created when the device connects."""
+    added = await _setup(hass, device_api_client)
+
+    device_api_client._device_attrs = {"Heating_Enable": 1}
+    async_dispatcher_send(hass, EVT_DEVICE_CONNECTED.format("1"), {"Heating_Enable": 1})
+    await hass.async_block_till_done()
+    assert len(added) == 1
+    assert added[0].unique_id == "1_firmware"
+    assert added[0].should_poll is True
+
+    # Reconnect does not create a duplicate update entity.
+    async_dispatcher_send(hass, EVT_DEVICE_CONNECTED.format("1"), {"Heating_Enable": 1})
+    await hass.async_block_till_done()
+    assert len(added) == 1
+
+
+async def test_update_entity_detects_available_firmware_and_sets_sw_version(
+    hass, device_api_client
+):
+    """async_update populates installed/latest versions, release notes, and sw_version."""
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020010"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        return_value={"wifiSoftVersion": "04020012"}
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={
+            "status": 1,
+            "softVersion": "04020012",
+            "upgradeText": "Stability improvements and bug fixes",
+        }
+    )
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is False
+    assert entity.release_summary == "Stability improvements and bug fixes"
+    assert await entity.async_release_notes() == "Stability improvements and bug fixes"
+    assert device_api_client.sw_version == "04020010"
+    assert entity.device_info["sw_version"] == "04020010"
+
+
+async def test_update_entity_ignores_older_candidate_and_tracks_in_progress(
+    hass, device_api_client
+):
+    """When installed >= candidate and no OTA prompt, latest equals installed; status 3 is in_progress."""
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020012"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        return_value={"wifiSoftVersion": "04020010"}
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={"status": 3}
+    )
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+    await entity.async_update()
+
+    assert entity.installed_version == "04020012"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary is None
+    assert await entity.async_release_notes() is None
+
+
+async def test_update_entity_install_and_failure(hass, device_api_client):
+    """Installing triggers notify_ota and marks in_progress; failures raise HomeAssistantError."""
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+
+    device_api_client._api_client.notify_ota = AsyncMock(return_value={"ok": True})
+    await entity.async_install(version="04020012", backup=False)
+    device_api_client._api_client.notify_ota.assert_awaited_once_with("1")
+    assert entity.in_progress is True
+
+    device_api_client._api_client.notify_ota = AsyncMock(
+        side_effect=RequestError("cloud error")
+    )
+    with pytest.raises(HomeAssistantError):
+        await entity.async_install(version="04020012", backup=False)
+
+
+async def test_update_entity_retries_auth_on_invalid_token(hass, device_api_client):
+    """OTA API calls refresh the token once on InvalidAuthError."""
+    fresh = Token("a1", "u1", "p1", access_token="fresh", uid="1")
+    device_api_client._api_client.login = AsyncMock(return_value=fresh)
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        side_effect=[InvalidAuthError, {"version": "04020015"}]
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        side_effect=RequestError("temporary error")
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(return_value={})
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+    await entity.async_update()
+
+    assert entity.installed_version == "04020015"
+    assert entity.latest_version == "04020015"
+    device_api_client._api_client.login.assert_awaited_once()

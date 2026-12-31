@@ -348,6 +348,11 @@
             "weather_compensation": {
                 "name": "Weather compensation"
             }
+        },
+        "update": {
+            "firmware": {
+                "name": "Firmware"
+            }
         }
     }
 }

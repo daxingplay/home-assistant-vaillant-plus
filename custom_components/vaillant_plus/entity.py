@@ -71,15 +71,15 @@ class VaillantEntity(Entity):
     @property
     def device_info(self) -> DeviceInfo:
         """Return all device info available for this entity."""
-
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={(DOMAIN, self.device.id)},
             name=self.device.product_name,
             model=self.device.model,
-            # sw_version=self.device.mcu_soft_version,
-            # hw_version=self.device.mcu_hard_version,
             manufacturer="Vaillant",
         )
+        if self._client.sw_version:
+            info["sw_version"] = self._client.sw_version
+        return info
 
     @callback
     def update_from_latest_data(self, data: dict[str, Any]) -> None:

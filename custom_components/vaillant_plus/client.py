@@ -17,16 +17,19 @@ from vaillant_plus_cn_api import (
     InvalidAuthError,
     Token,
     VaillantApiClient,
+    VaillantError,
     VaillantWebsocketClient,
 )
 
+from .faults import index_fault_codes
 from .utils import get_aiohttp_session
-from .const import EVT_DEVICE_CONNECTED, EVT_DEVICE_UPDATED, EVT_TOKEN_UPDATED
+from .const import DOMAIN, EVT_DEVICE_CONNECTED, EVT_DEVICE_UPDATED, EVT_TOKEN_UPDATED
 
 _LOGGER = logging.getLogger(__name__)
 
 # hass.data key for the per-account login state shared by config entries.
 TOKEN_REFRESH = "vaillant_plus_token_refresh"
+FAULT_CODES_CACHE = "fault_codes"
 
 
 class _TokenRefresh:
@@ -50,6 +53,7 @@ class VaillantClient:
         self._device_id = device_id
         self._device_attrs: dict[str, Any] = {}
         self._device: Device | None = None
+        self._sw_version: str | None = None
         self._token = token
 
         self._api_client = VaillantApiClient(session=get_aiohttp_session(self._hass))
@@ -96,6 +100,16 @@ class VaillantClient:
     @property
     def device_attrs(self) -> dict[str, Any]:
         return self._device_attrs
+
+    @property
+    def sw_version(self) -> str | None:
+        """Return the device's Wi-Fi firmware version when known."""
+        return self._sw_version
+
+    @property
+    def fault_codes(self) -> dict[str, dict[str, Any]]:
+        """Return the cached cloud fault code lookup table."""
+        return self._hass.data.get(DOMAIN, {}).get(FAULT_CODES_CACHE, {})
 
     @property
     def is_connected(self) -> bool:
@@ -273,6 +287,100 @@ class VaillantClient:
                 _LOGGER.warning("Control device failed due to invalid token, retry %d time", retry_times)
 
         return False
+
+    async def _call_with_auth_retry(self, method: Callable[..., Any], *args: Any) -> Any:
+        """Invoke an API client coroutine, refreshing the token once on InvalidAuthError."""
+        token_in_use = self._token
+        try:
+            return await method(*args)
+        except InvalidAuthError:
+            await self._get_token(token_in_use)
+            return await method(*args)
+
+    async def async_ensure_fault_codes(self) -> dict[str, dict[str, Any]]:
+        """Fetch and cache the cloud fault code lookup table once per HA session."""
+        domain_data = self._hass.data.setdefault(DOMAIN, {})
+        cached = domain_data.get(FAULT_CODES_CACHE)
+        if cached:
+            return cached
+
+        try:
+            raw = await self._call_with_auth_retry(
+                self._api_client.get_all_fault_codes
+            )
+        except VaillantError as err:
+            _LOGGER.debug("Failed to fetch cloud fault code table: %s", err)
+            return {}
+
+        indexed = index_fault_codes(raw)
+        if indexed:
+            domain_data[FAULT_CODES_CACHE] = indexed
+        return indexed
+
+    async def async_get_ota_info(self) -> dict[str, Any]:
+        """Fetch Wi-Fi firmware version, latest version, and OTA status."""
+        if self._device is None:
+            return {}
+
+        installed_version: str | None = None
+        latest_version: str | None = None
+        ota_status: int | None = None
+        release_notes: str | None = None
+
+        if self._device.mac:
+            try:
+                wifi_data = await self._call_with_auth_retry(
+                    self._api_client.get_wifi_version, self._device.mac
+                )
+                if isinstance(wifi_data, dict) and wifi_data.get("version"):
+                    installed_version = str(wifi_data["version"])
+                    self._sw_version = installed_version
+            except VaillantError as err:
+                _LOGGER.debug("Failed to fetch Wi-Fi firmware version: %s", err)
+
+        if self._device.product_key:
+            try:
+                latest_data = await self._call_with_auth_retry(
+                    self._api_client.get_latest_version,
+                    self._device.product_key,
+                    getattr(self._device, "sub_product_key", "") or "",
+                )
+                if isinstance(latest_data, dict) and latest_data.get("wifiSoftVersion"):
+                    latest_version = str(latest_data["wifiSoftVersion"])
+            except VaillantError as err:
+                _LOGGER.debug("Failed to fetch latest firmware version: %s", err)
+
+        try:
+            status_data = await self._call_with_auth_retry(
+                self._api_client.get_ota_status, self._device_id
+            )
+            if isinstance(status_data, dict):
+                if status_data.get("status") is not None:
+                    ota_status = status_data["status"]
+                if status_data.get("softVersion"):
+                    latest_version = str(status_data["softVersion"])
+                if status_data.get("upgradeText"):
+                    release_notes = str(status_data["upgradeText"])
+        except VaillantError as err:
+            _LOGGER.debug("Failed to fetch OTA status: %s", err)
+
+        return {
+            "installed_version": installed_version,
+            "latest_version": latest_version,
+            "ota_status": ota_status,
+            "release_notes": release_notes,
+        }
+
+    async def async_notify_ota(self) -> bool:
+        """Trigger an OTA firmware upgrade notification for this device."""
+        try:
+            await self._call_with_auth_retry(
+                self._api_client.notify_ota, self._device_id
+            )
+            return True
+        except VaillantError as err:
+            _LOGGER.warning("Failed to trigger OTA upgrade: %s", err)
+            return False
 
 
 class ShouldUpdateConfigEntry(HomeAssistantError):

@@ -29,6 +29,7 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.SELECT,
     Platform.SWITCH,
+    Platform.UPDATE,
     Platform.WATER_HEATER,
     Platform.NUMBER,
 ]
