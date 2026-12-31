@@ -348,6 +348,11 @@
             "weather_compensation": {
                 "name": "气候补偿"
             }
+        },
+        "update": {
+            "firmware": {
+                "name": "固件"
+            }
         }
     }
 }

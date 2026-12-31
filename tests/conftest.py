@@ -239,6 +239,13 @@ async def device_api_client_fixture(hass):
     mock_api_client.get_device_list = AsyncMock(return_value=[])
     mock_api_client.login = AsyncMock()
     mock_api_client.refresh_token = AsyncMock()
+    mock_api_client.get_all_fault_codes = AsyncMock(return_value=[])
+    mock_api_client.get_fault_list = AsyncMock(return_value=[])
+    mock_api_client.get_device_alarm_detail = AsyncMock(return_value={})
+    mock_api_client.get_wifi_version = AsyncMock(return_value={})
+    mock_api_client.get_latest_version = AsyncMock(return_value={})
+    mock_api_client.get_ota_status = AsyncMock(return_value={})
+    mock_api_client.notify_ota = AsyncMock(return_value={})
     mock_api_client.update_token = MagicMock()
 
     with patch(
