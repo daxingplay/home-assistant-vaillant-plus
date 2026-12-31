@@ -197,3 +197,69 @@ async def test_failed_setup_closes_its_client(hass, bypass_login, bypass_get_dev
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert len(closed) == 1
     assert closed[0]._unsub_token_update is None
+
+
+async def test_token_refresh_uses_refresh_token_before_login(
+    hass, device_api_client
+):
+    """When a refresh_token is stored, renew via refresh_token without re-logging in."""
+    current = Token(
+        app_id="a1",
+        username=USERNAME,
+        password="p1",
+        access_token="expired",
+        uid="1",
+        refresh_token="rt-1",
+    )
+    refreshed = Token(
+        app_id="a1",
+        username=USERNAME,
+        password="p1",
+        access_token="fresh",
+        uid="1",
+        refresh_token="rt-2",
+    )
+    device_api_client._token = current
+    device_api_client._api_client.refresh_token = AsyncMock(return_value=refreshed)
+    device_api_client._api_client.login = AsyncMock()
+
+    await device_api_client._get_token(current)
+
+    device_api_client._api_client.refresh_token.assert_awaited_once_with(current)
+    device_api_client._api_client.login.assert_not_awaited()
+    assert device_api_client._token.access_token == "fresh"
+    assert device_api_client._token.refresh_token == "rt-2"
+
+
+async def test_token_refresh_falls_back_to_login_on_invalid_auth(
+    hass, device_api_client
+):
+    """If the refresh_token is rejected, fall back to full password login."""
+    current = Token(
+        app_id="a1",
+        username=USERNAME,
+        password="p1",
+        access_token="expired",
+        uid="1",
+        refresh_token="rt-expired",
+    )
+    fresh = Token(
+        app_id="a1",
+        username=USERNAME,
+        password="p1",
+        access_token="fresh-login",
+        uid="1",
+        refresh_token="rt-new",
+    )
+    device_api_client._token = current
+    device_api_client._api_client.refresh_token = AsyncMock(
+        side_effect=InvalidAuthError
+    )
+    device_api_client._api_client.login = AsyncMock(return_value=fresh)
+
+    await device_api_client._get_token(current)
+
+    device_api_client._api_client.refresh_token.assert_awaited_once_with(current)
+    device_api_client._api_client.login.assert_awaited_once_with(USERNAME, "p1")
+    assert device_api_client._token.access_token == "fresh-login"
+    assert device_api_client._token.refresh_token == "rt-new"

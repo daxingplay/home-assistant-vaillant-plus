@@ -179,9 +179,18 @@ class VaillantClient:
                 return
 
             _LOGGER.info("Token expired, retrieve new token...")
-            token_new = await self._api_client.login(
-                self._token.username, self._token.password
-            )
+            token_new: Token | None = None
+            if getattr(self._token, "refresh_token", ""):
+                try:
+                    token_new = await self._api_client.refresh_token(self._token)
+                except InvalidAuthError:
+                    _LOGGER.debug(
+                        "Refresh token rejected, falling back to password login"
+                    )
+            if token_new is None:
+                token_new = await self._api_client.login(
+                    self._token.username, self._token.password
+                )
             refresh.token = token_new
             self._token = token_new
             self._api_client.update_token(token_new)

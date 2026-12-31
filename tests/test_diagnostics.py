@@ -62,12 +62,16 @@ async def test_diagnostics_report_the_device_family(hass, device_api_client):
 
     device_api_client._device.platform = 1
     device_api_client._device.sub_product_key = "f133295f1c569096"
+    device_api_client._device.generation = "ngb"
+    device_api_client._device.capability = ["soaping_mode", "zcw"]
 
     result = await async_get_config_entry_diagnostics(hass, entry)
     device = result["client"]["device"]
 
     assert device["platform"] == 1
     assert device["sub_product_key"] == "f133295f1c569096"
+    assert device["generation"] == "ngb"
+    assert device["capability"] == ["soaping_mode", "zcw"]
     assert device["product_id"] == "p1"
 
     # Per-unit identifiers stay out of the dump entirely.
@@ -107,6 +111,8 @@ async def test_diagnostics_tolerate_an_older_api_library(hass, device_api_client
 
     assert result["client"]["device"]["platform"] is None
     assert result["client"]["device"]["sub_product_key"] is None
+    assert result["client"]["device"]["generation"] is None
+    assert result["client"]["device"]["capability"] is None
 
 
 async def test_diagnostics_redact_what_a_real_gateway_reports(hass, device_api_client):

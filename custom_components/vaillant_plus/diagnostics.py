@@ -20,6 +20,7 @@ TO_REDACT = {
     "did",
     "mac",
     "password",
+    "refresh_token",
     "serial_number",
     "sno",
     "token",
@@ -92,6 +93,8 @@ async def async_get_config_entry_diagnostics(
             # Set when the device fronts other appliances, as a gateway does
             # for the boiler behind it.
             "sub_product_key": getattr(device, "sub_product_key", None),
+            "generation": getattr(device, "generation", None),
+            "capability": getattr(device, "capability", None),
             "model": device.model,
             "model_alias": device.model_alias,
             "is_online": device.is_online,
