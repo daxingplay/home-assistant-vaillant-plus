@@ -1,6 +1,11 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.2.0 (2026-12-31)
+* **OAuth `refresh_token` renewal (#95).** When an access token expires, the integration now renews the session via `refresh_token` first instead of immediately re-running password login, helping avoid invalidating the Vaillant mobile app session. Falls back automatically to password login if no refresh token is stored or if the cloud rejects it.
+* **Richer device diagnostics (#95).** Diagnostics now include device `generation` (e.g. `"ngb"`) and `capability` flags when reported by the cloud, and explicitly redact `refresh_token`.
+* **Requires `vaillant-plus-cn-api` 2.4.0**, which adds OAuth `refresh_token` support, parses `Device.generation` and `Device.capability`, and adds the gas consumption statistics (`m³`) API.
+
 ## v2.1.0 (2026-12-30)
 * **vSMART `AUTO` HVAC mode & ECO room setpoint.** vSMART thermostats now expose `HVACMode.AUTO` (mapped to `Mode_Setting_CH: "Auto"`) alongside `HEAT` and `OFF`, plus a writable `Room_Temperature_Setpoint_ECO` number entity (5–30 °C, 0.5 °C step).
 * **NGB boiler presets & setpoints on familyCONNECT gateways.** Gateways reporting `ngb:CH_hyper_mode` now advertise `none`, `boost` (Rapid Heating), and `away` (Leaving Home) presets on the central heating climate entity, alongside writable `ngb:CH_rapid_setpoint` and `ngb:CH_leaving_home_setpoint` number entities honoring the boiler's reported central heating limits (with 30–75 °C fallback). Standard gateways without NGB hyper mode are unchanged.
