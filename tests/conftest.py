@@ -238,6 +238,7 @@ async def device_api_client_fixture(hass):
     mock_api_client.control_device = AsyncMock(return_value=True)
     mock_api_client.get_device_list = AsyncMock(return_value=[])
     mock_api_client.login = AsyncMock()
+    mock_api_client.refresh_token = AsyncMock()
     mock_api_client.update_token = MagicMock()
 
     with patch(
