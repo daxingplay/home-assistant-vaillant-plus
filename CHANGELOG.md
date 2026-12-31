@@ -1,6 +1,12 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.3.0 (2026-12-31)
+* **OTA firmware `update` platform & device `sw_version` (#97).** Added a `Firmware` (`固件`) `update` entity that polls cloud OTA status every 6 hours, reports installed and latest Wi-Fi module firmware versions, exposes `DeviceInfo.sw_version` once known, shows release notes when available, and lets you trigger OTA upgrades from Home Assistant.
+* **Human-readable cloud fault code descriptions (#97).** When any `Fault_List_1..5` or `Gateway_Fault_List_1..5` sensor reports an active non-zero fault code, the integration lazily fetches and caches the cloud fault code lookup table and exposes `fault_code`, `description`, `reason`, and `solution` as `extra_state_attributes` (with zero extra cloud calls while no faults are active).
+* **Home Assistant 2026.12 `DeviceInfo` dataclass compatibility (#97).**
+* **Requires `vaillant-plus-cn-api` 2.5.0**, which adds fault code / alarm detail and OTA firmware APIs.
+
 ## v2.2.0 (2026-12-31)
 * **OAuth `refresh_token` renewal (#95).** When an access token expires, the integration now renews the session via `refresh_token` first instead of immediately re-running password login, helping avoid invalidating the Vaillant mobile app session. Falls back automatically to password login if no refresh token is stored or if the cloud rejects it.
 * **Richer device diagnostics (#95).** Diagnostics now include device `generation` (e.g. `"ngb"`) and `capability` flags when reported by the cloud, and explicitly redact `refresh_token`.
