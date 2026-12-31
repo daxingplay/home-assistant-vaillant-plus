@@ -79,7 +79,11 @@ async def test_update_entity_detects_available_firmware_and_sets_sw_version(
     assert entity.release_summary == "Stability improvements and bug fixes"
     assert await entity.async_release_notes() == "Stability improvements and bug fixes"
     assert device_api_client.sw_version == "04020010"
-    assert entity.device_info["sw_version"] == "04020010"
+    info = entity.device_info
+    sw_version = (
+        info["sw_version"] if isinstance(info, dict) else getattr(info, "sw_version")
+    )
+    assert sw_version == "04020010"
 
 
 async def test_update_entity_ignores_older_candidate_and_tracks_in_progress(
