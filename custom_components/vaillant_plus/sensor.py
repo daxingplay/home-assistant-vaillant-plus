@@ -495,6 +495,54 @@ SENSOR_DESCRIPTIONS = (
         translation_key="gateway_fault_list_5",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    SensorEntityDescription(
+        key="GWH:GWH_mode",
+        name="Gas water heater mode",
+        translation_key="gwh_mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="GWH:ZCW_status",
+        name="Zero-cold-water status",
+        translation_key="gwh_zcw_status",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="GWH_pump_work_mode",
+        name="Water heater pump mode",
+        translation_key="gwh_pump_work_mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="Appliance_State",
+        name="Appliance state",
+        translation_key="appliance_state",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="T2_Get",
+        name="Tank temperature",
+        translation_key="elocirc_tank_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SensorEntityDescription(
+        key="T3_Get",
+        name="Return pipe temperature",
+        translation_key="elocirc_return_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SensorEntityDescription(
+        key="Pump_Rev_PWM",
+        name="Circulation pump PWM",
+        translation_key="elocirc_pump_speed_pwm",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 

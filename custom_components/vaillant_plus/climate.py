@@ -83,7 +83,9 @@ async def async_setup_entry(
             return
 
         device_type = resolve_device_type(client.device)
-        entity_class = _ENTITY_CLASSES[device_type]
+        entity_class = _ENTITY_CLASSES.get(device_type)
+        if entity_class is None:
+            return
 
         required = entity_class._discovery_attrs
         if required and all(device_attrs.get(attr) is None for attr in required):

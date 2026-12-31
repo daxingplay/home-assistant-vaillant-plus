@@ -28,6 +28,9 @@
     },
     "entity": {
         "sensor": {
+            "appliance_state": {
+                "name": "Appliance state"
+            },
             "burn_status": {
                 "name": "Burn status"
             },
@@ -63,6 +66,15 @@
             },
             "ebus_status": {
                 "name": "eBUS status"
+            },
+            "elocirc_pump_speed_pwm": {
+                "name": "Circulation pump PWM"
+            },
+            "elocirc_return_temperature": {
+                "name": "Return pipe temperature"
+            },
+            "elocirc_tank_temperature": {
+                "name": "Tank temperature"
             },
             "fan_speed": {
                 "name": "Fan speed"
@@ -160,6 +172,15 @@
             "gateway_fault_list_5": {
                 "name": "Gateway fault list 5"
             },
+            "gwh_mode": {
+                "name": "Gas water heater mode"
+            },
+            "gwh_pump_work_mode": {
+                "name": "Water heater pump mode"
+            },
+            "gwh_zcw_status": {
+                "name": "Zero-cold-water status"
+            },
             "heating_curve": {
                 "name": "Heating curve"
             },
@@ -234,11 +255,32 @@
             "circulation_enable": {
                 "name": "Circulation"
             },
+            "circulation_demand": {
+                "name": "Circulation demand"
+            },
+            "circulation_setpoint_accomplish": {
+                "name": "Circulation target reached"
+            },
+            "elocirc_heating_active": {
+                "name": "Tank heating active"
+            },
+            "elocirc_pump_not_reached": {
+                "name": "Circulation target not reached"
+            },
+            "elocirc_pump_running": {
+                "name": "Circulation pump running"
+            },
+            "elocirc_temp_accomplished": {
+                "name": "Target temperature reached"
+            },
             "enabled_dhw": {
                 "name": "Domestic hot water"
             },
             "enabled_heating": {
                 "name": "Heating boiler"
+            },
+            "gwh_zcw_enable": {
+                "name": "Zero-cold-water enabled"
             },
             "heating_enable": {
                 "name": "Heating"
@@ -316,6 +358,30 @@
                     "warmstart": "Warmstart"
                 }
             },
+            "elocirc_pump_speed": {
+                "name": "Circulation pump speed",
+                "state": {
+                    "low": "Low",
+                    "medium": "Medium",
+                    "high": "High"
+                }
+            },
+            "elocirc_return_temp_level": {
+                "name": "Return pipe temperature level",
+                "state": {
+                    "low": "Low",
+                    "medium": "Medium",
+                    "high": "High"
+                }
+            },
+            "elocirc_tank_temp_level": {
+                "name": "Tank temperature level",
+                "state": {
+                    "low": "Low",
+                    "medium": "Medium",
+                    "high": "High"
+                }
+            },
             "heating_curve": {
                 "name": "Heating curve"
             },
@@ -336,6 +402,9 @@
             }
         },
         "switch": {
+            "elocirc_pump_mode": {
+                "name": "Hot water circulation preheat"
+            },
             "ngb_ch_weather_compensation": {
                 "name": "Weather compensation"
             },
