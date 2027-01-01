@@ -256,3 +256,95 @@ async def test_heat_pump_creates_climate_numbers_and_sensors(hass, device_api_cl
         cool_number = next(n for n in numbers if n.entity_description.key == "M03_6401")
         await cool_number.async_set_native_value(18.0)
         control.assert_awaited_with({"M03_6401": 18})
+
+
+async def test_recovair_fan_and_heat_pump_edge_branches(hass, device_api_client):
+    """Cover recoVAIR fan and heat pump discovery guards, fallbacks, and invalid inputs."""
+    from custom_components.vaillant_plus.climate import (
+        HEAT_PUMP_HVAC_MODES,
+        VaillantGatewayClimate,
+        VaillantVSmartClimate,
+    )
+    from custom_components.vaillant_plus.fan import _parse_int
+
+    assert _parse_int(None) is None
+    assert _parse_int(True) is None
+    assert _parse_int("bad") is None
+
+    # recoVAIR fan discovery skips when discovery attrs are missing, and deduplicates on reconnect.
+    device_api_client._device.product_key = "95ed77cec87d4145bad5fa17c7079e92"
+    entry = await _init_entry(hass, device_api_client)
+    fans = []
+    await async_setup_fan(hass, entry, fans.extend)
+
+    await _connect(hass, device_api_client, {"Unrelated_Attr": 1})
+    assert fans == []
+
+    await _connect(hass, device_api_client, {"Fan_Level_Setpoint": 2, "Mode_Setting_VAIR": 1})
+    assert len(fans) == 1
+    # Reconnect does not create a duplicate fan entity.
+    await _connect(hass, device_api_client, {"Fan_Level_Setpoint": 2, "Mode_Setting_VAIR": 1})
+    assert len(fans) == 1
+
+    fan = fans[0]
+    assert fan.unique_id == "1_ventilation"
+    assert fan.is_on is None  # no On_Off_State
+    assert fan.percentage == 66  # falls back to Fan_Level_Setpoint=2
+    assert fan.preset_mode == "manual"  # falls back to Mode_Setting_VAIR=1
+
+    # Boolean On_Off_State, zero/None speed, None preset, and unknown preset no-op.
+    device_api_client._device_attrs = {
+        "On_Off_State": True,
+        "Fan_Level_Set_MU": 0,
+        "Mode_Setting_VAIR": None,
+    }
+    assert fan.is_on is True
+    assert fan.percentage == 0
+    assert fan.preset_mode is None
+
+    device_api_client._device_attrs = {"On_Off_State": False}
+    assert fan.is_on is False
+    assert fan.percentage == 0
+
+    device_api_client._device_attrs = {"On_Off_State": True}
+    assert fan.percentage is None
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await fan.async_set_preset_mode("nonexistent_preset")
+        control.assert_not_awaited()
+
+    # Heat pump edge cases: invalid hex/int, None hvac_mode, unknown hvac_mode, None temperature.
+    hp = VaillantHeatPumpClimate(device_api_client)
+    assert hp.hvac_modes == HEAT_PUMP_HVAC_MODES
+    device_api_client._device_attrs = {}
+    assert hp.hvac_mode is None
+
+    device_api_client._device_attrs = {"M05_0": "ZZZZ", "M03_6400": "bad"}
+    assert hp.hvac_mode is None
+
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await hp.async_set_hvac_mode(HVACMode.DRY)
+        await hp.async_set_temperature()
+        control.assert_not_awaited()
+
+    # Non-NGB gateway preset properties and vSMART None hvac_mode.
+    device_api_client._device_attrs = {"Heating_Enable": 1}
+    gw = VaillantGatewayClimate(device_api_client)
+    assert gw.preset_modes is None
+    assert gw.preset_mode is None
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await gw.async_set_preset_mode("boost")
+        control.assert_not_awaited()
+
+    device_api_client._device_attrs = {}
+    vsmart = VaillantVSmartClimate(device_api_client)
+    assert vsmart.hvac_mode is None

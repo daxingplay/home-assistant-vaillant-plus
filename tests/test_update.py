@@ -311,3 +311,39 @@ async def test_update_entity_empty_api_dicts_preserve_upgrade_until_confirmed_co
     assert entity.in_progress is False
     assert entity.release_summary is None
     assert await entity.async_release_notes() is None
+
+
+async def test_update_helper_and_edge_branches(hass, device_api_client):
+    """Cover _is_newer_version, missing device, VaillantError, empty info, and async_install state write."""
+    from unittest.mock import MagicMock
+    from custom_components.vaillant_plus.update import _is_newer_version
+
+    assert _is_newer_version("1.0", None) is False
+    assert _is_newer_version(None, "1.0") is True
+    assert _is_newer_version("v1.0.0", "v1.0.1") is True
+    assert _is_newer_version("v1.0.0", "v1.0.0") is False
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+
+    # Device is None -> async_get_ota_info returns {} and async_update returns early.
+    device_api_client._device = None
+    assert await device_api_client.async_get_ota_info() == {}
+    await entity.async_update()
+    assert entity.installed_version is None
+
+    # Restore device, test VaillantError from async_get_ota_info and empty info dict.
+    device_api_client._device = MagicMock(id="1", mac="mac2", product_key="pk")
+    device_api_client.async_get_ota_info = AsyncMock(
+        side_effect=RequestError("ota error")
+    )
+    await entity.async_update()
+
+    device_api_client.async_get_ota_info = AsyncMock(return_value={})
+    await entity.async_update()
+
+    # async_install writes HA state when attached to hass.
+    entity.hass = hass
+    entity.async_write_ha_state = MagicMock()
+    device_api_client._api_client.notify_ota = AsyncMock(return_value={"ok": True})
+    await entity.async_install(version="04020012", backup=False)
+    entity.async_write_ha_state.assert_called_once_with()

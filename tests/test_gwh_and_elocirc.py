@@ -220,3 +220,43 @@ async def test_elocirc_creates_no_climate_or_water_heater_and_exposes_controls(
         await t3_select.async_select_option("medium")
         control.assert_awaited_with({"T3_Set": "中"})
         assert t3_select.current_option == "medium"
+
+
+async def test_gwh_and_boiler_water_heater_edge_branches(hass, device_api_client):
+    """Cover GWH missing discovery attrs, WarmStar fallback, None temperature, and Tank_temperature."""
+    from custom_components.vaillant_plus.water_heater import VaillantWaterHeater
+
+    # GWH without any GWH discovery attrs skips entity creation.
+    device_api_client._device.platform = 1
+    device_api_client._device.product_verbose_name = "WiFiGateway"
+    device_api_client._device.sub_product_key = "f47c51c89915d1288e4b1d1c3b705512"
+    entry = await _init_entry(hass, device_api_client)
+    heaters = []
+    await async_setup_water_heater(hass, entry, heaters.extend)
+    await _connect(hass, device_api_client, {"Unrelated": 1})
+    assert heaters == []
+
+    # Standalone GWH with WarmStar_Tank_Loading_Enable fallback and None temperature no-op.
+    device_api_client._device_attrs = {"WarmStar_Tank_Loading_Enable": 1, "DHW_setpoint": 45}
+    gwh = VaillantGasWaterHeater(device_api_client)
+    with patch(
+        "custom_components.vaillant_plus.VaillantClient.control_device",
+        return_value=True,
+    ) as control:
+        await gwh.async_set_temperature()  # no temperature kwarg -> no-op
+        control.assert_not_awaited()
+        await gwh.async_turn_off()
+        control.assert_awaited_once_with({"WarmStar_Tank_Loading_Enable": 0})
+
+    # GWH with no temperature/operation attrs returns None cleanly.
+    device_api_client._device_attrs = {}
+    assert gwh.native_current_temperature is None
+    assert gwh.native_target_temperature is None
+    assert gwh.current_operation is None
+
+    # Boiler VaillantWaterHeater uses Tank_temperature when present and handles None current/target/op.
+    device_api_client._device_attrs = {"Tank_temperature": 48.5}
+    wh = VaillantWaterHeater(device_api_client)
+    assert wh.native_current_temperature == 48.5
+    assert wh.native_target_temperature is None
+    assert wh.current_operation is None
