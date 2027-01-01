@@ -75,7 +75,11 @@ async def async_setup_entry(
             return
 
         device_type = resolve_device_type(client.device)
-        if device_type is VaillantDeviceType.ELOCIRC:
+        if device_type in (
+            VaillantDeviceType.ELOCIRC,
+            VaillantDeviceType.RECOVAIR,
+            VaillantDeviceType.HEAT_PUMP,
+        ):
             return
 
         if device_type is VaillantDeviceType.GWH or (

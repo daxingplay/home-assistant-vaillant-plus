@@ -30,6 +30,13 @@ _GATEWAY_VERBOSE_NAME = "WiFiGateway"
 # gateway-fronted appliances (e.g. GWH-gateway) share `WiFiGateway` and
 # `platform == 1` with central-heating boiler gateways.
 _SUBPK_GWH = "f47c51c89915d1288e4b1d1c3b705512"
+_SUBPK_HEAT_PUMP = "7dcc4b2c43369c9f7066248a7edc60e1"
+_SUBPK_RECOVAIR = frozenset(
+    {
+        "rfNwSDhHC1vzCWGMVkQM4kM10l5Lv2Fw",
+        "WkGTr4duBCd7jivu59gOUFdFsQXO6jmy",
+    }
+)
 _PK_TURBOMAG = frozenset(
     {
         "4ded9ed2d02c43a4a99ce2c41e18bc86",
@@ -37,6 +44,7 @@ _PK_TURBOMAG = frozenset(
     }
 )
 _PK_ELOCIRC = "cc381b83261c44e3871116dd33ee1850"
+_PK_RECOVAIR = "95ed77cec87d4145bad5fa17c7079e92"
 
 # Observed values of the `platform` field, which is a family flag rather than
 # a per-SKU identifier: a vSMART (productId 75) reports 0, and a gateway
@@ -54,16 +62,18 @@ class VaillantDeviceType(Enum):
     GATEWAY = "gateway"
     GWH = "gwh"
     ELOCIRC = "elocirc"
+    RECOVAIR = "recovair"
+    HEAT_PUMP = "heat_pump"
 
 
 def resolve_device_type(device: Any) -> VaillantDeviceType:
     """Return the product family of ``device``.
 
-    Resolves to GATEWAY, GWH, or ELOCIRC only on positive evidence. Anything
-    unrecognised is treated as a vSMART, which is what every installation did
-    before other families were supported, so an unknown device can never
-    change the behaviour of a working setup - it can only fail to gain the
-    new one.
+    Resolves to GATEWAY, GWH, ELOCIRC, RECOVAIR, or HEAT_PUMP only on positive
+    evidence. Anything unrecognised is treated as a vSMART, which is what every
+    installation did before other families were supported, so an unknown device
+    can never change the behaviour of a working setup - it can only fail to
+    gain the new one.
 
     An unrecognised device is logged with its full identity, so the first
     report of a misresolved device is a one line fix rather than another wait
@@ -77,6 +87,12 @@ def resolve_device_type(device: Any) -> VaillantDeviceType:
 
     if product_key == _PK_ELOCIRC:
         return VaillantDeviceType.ELOCIRC
+
+    if product_key == _PK_RECOVAIR or sub_product_key in _SUBPK_RECOVAIR:
+        return VaillantDeviceType.RECOVAIR
+
+    if sub_product_key == _SUBPK_HEAT_PUMP:
+        return VaillantDeviceType.HEAT_PUMP
 
     platform = getattr(device, "platform", None)
 

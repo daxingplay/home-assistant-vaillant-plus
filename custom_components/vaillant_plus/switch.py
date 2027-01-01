@@ -68,6 +68,14 @@ SWITCH_DESCRIPTIONS: tuple[VaillantSwitchEntityDescription, ...] = (
         turn_on_attrs=(("Pump_mode", True),),
         turn_off_attrs=(("Pump_mode", False),),
     ),
+    VaillantSwitchEntityDescription(
+        key="Time_Window_Enable",
+        name="Ventilation schedule",
+        translation_key="recovair_schedule_enable",
+        entity_category=EntityCategory.CONFIG,
+        turn_on_attrs=(("Time_Window_Enable", 1),),
+        turn_off_attrs=(("Time_Window_Enable", 0),),
+    ),
 )
 
 

@@ -181,6 +181,15 @@
             "gwh_zcw_status": {
                 "name": "零冷水状态"
             },
+            "heat_pump_power_mode": {
+                "name": "热泵功率模式"
+            },
+            "heat_pump_silence_mode": {
+                "name": "热泵静音模式"
+            },
+            "heat_pump_unit_status": {
+                "name": "热泵机组状态"
+            },
             "heating_curve": {
                 "name": "采暖曲线"
             },
@@ -213,6 +222,42 @@
             },
             "pump_status": {
                 "name": "水泵状态"
+            },
+            "recovair_co2_room1": {
+                "name": "房间 1 二氧化碳"
+            },
+            "recovair_co2_room2": {
+                "name": "房间 2 二氧化碳"
+            },
+            "recovair_exhaust_air_temperature": {
+                "name": "室内空气温度"
+            },
+            "recovair_exhaust_humidity": {
+                "name": "室内湿度"
+            },
+            "recovair_filter_life_usage": {
+                "name": "滤网剩余寿命"
+            },
+            "recovair_pm25_outdoor": {
+                "name": "室外 PM2.5"
+            },
+            "recovair_pm25_room1": {
+                "name": "房间 1 PM2.5"
+            },
+            "recovair_pm25_room2": {
+                "name": "房间 2 PM2.5"
+            },
+            "recovair_pm25_supply_air": {
+                "name": "送风 PM2.5"
+            },
+            "recovair_supply_air_temperature": {
+                "name": "室外空气温度"
+            },
+            "recovair_voc_room1": {
+                "name": "房间 1 VOC"
+            },
+            "recovair_voc_room2": {
+                "name": "房间 2 VOC"
             },
             "return_temperature": {
                 "name": "回水温度"
@@ -303,6 +348,24 @@
             "ngb_zcw_timing_active": {
                 "name": "零冷水定时生效中"
             },
+            "recovair_antifreeze": {
+                "name": "防冻保护"
+            },
+            "recovair_ch4_protection": {
+                "name": "甲烷保护"
+            },
+            "recovair_co_protection": {
+                "name": "一氧化碳保护"
+            },
+            "recovair_filter_exchange_request": {
+                "name": "滤网需要更换"
+            },
+            "recovair_high_temp_protection": {
+                "name": "高温保护"
+            },
+            "recovair_low_temp_protection": {
+                "name": "低温保护"
+            },
             "rf_status": {
                 "name": "eBUS 连接状态"
             },
@@ -324,6 +387,27 @@
         "climate": {
             "central_heating": {
                 "name": "供暖"
+            },
+            "heat_pump": {
+                "name": "热泵"
+            }
+        },
+        "fan": {
+            "ventilation": {
+                "name": "新风",
+                "state_attributes": {
+                    "preset_mode": {
+                        "state": {
+                            "antibacterial": "除菌",
+                            "auto": "自动",
+                            "manual": "手动",
+                            "party": "聚会",
+                            "recirculation": "内循环",
+                            "sleep": "睡眠",
+                            "ventilation": "换气"
+                        }
+                    }
+                }
             }
         },
         "water_heater": {
@@ -336,6 +420,12 @@
             }
         },
         "number": {
+            "heat_pump_cool_setpoint": {
+                "name": "制冷设定温度"
+            },
+            "heat_pump_heat_setpoint": {
+                "name": "制热设定温度"
+            },
             "indoor_temperature_setting": {
                 "name": "室内温度设定"
             },
@@ -413,6 +503,9 @@
             },
             "ngb_zcw_24h": {
                 "name": "24 小时零冷水"
+            },
+            "recovair_schedule_enable": {
+                "name": "新风定时"
             },
             "weather_compensation": {
                 "name": "气候补偿"

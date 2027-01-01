@@ -181,6 +181,15 @@
       "gwh_zcw_status": {
         "name": "Zero-cold-water status"
       },
+      "heat_pump_power_mode": {
+        "name": "Heat pump power mode"
+      },
+      "heat_pump_silence_mode": {
+        "name": "Heat pump silence mode"
+      },
+      "heat_pump_unit_status": {
+        "name": "Heat pump unit status"
+      },
       "heating_curve": {
         "name": "Heating curve"
       },
@@ -213,6 +222,42 @@
       },
       "pump_status": {
         "name": "Pump status"
+      },
+      "recovair_co2_room1": {
+        "name": "Room 1 CO2"
+      },
+      "recovair_co2_room2": {
+        "name": "Room 2 CO2"
+      },
+      "recovair_exhaust_air_temperature": {
+        "name": "Indoor air temperature"
+      },
+      "recovair_exhaust_humidity": {
+        "name": "Indoor humidity"
+      },
+      "recovair_filter_life_usage": {
+        "name": "Filter remaining life"
+      },
+      "recovair_pm25_outdoor": {
+        "name": "Outdoor PM2.5"
+      },
+      "recovair_pm25_room1": {
+        "name": "Room 1 PM2.5"
+      },
+      "recovair_pm25_room2": {
+        "name": "Room 2 PM2.5"
+      },
+      "recovair_pm25_supply_air": {
+        "name": "Supply air PM2.5"
+      },
+      "recovair_supply_air_temperature": {
+        "name": "Outdoor air temperature"
+      },
+      "recovair_voc_room1": {
+        "name": "Room 1 VOC"
+      },
+      "recovair_voc_room2": {
+        "name": "Room 2 VOC"
       },
       "return_temperature": {
         "name": "Return flow temperature"
@@ -303,6 +348,24 @@
       "ngb_zcw_timing_active": {
         "name": "Zero-cold-water schedule active"
       },
+      "recovair_antifreeze": {
+        "name": "Antifreeze active"
+      },
+      "recovair_ch4_protection": {
+        "name": "CH4 protection active"
+      },
+      "recovair_co_protection": {
+        "name": "CO protection active"
+      },
+      "recovair_filter_exchange_request": {
+        "name": "Filter exchange required"
+      },
+      "recovair_high_temp_protection": {
+        "name": "High temperature protection active"
+      },
+      "recovair_low_temp_protection": {
+        "name": "Low temperature protection active"
+      },
       "rf_status": {
         "name": "EBus status"
       },
@@ -324,6 +387,27 @@
     "climate": {
       "central_heating": {
         "name": "Central heating"
+      },
+      "heat_pump": {
+        "name": "Heat pump"
+      }
+    },
+    "fan": {
+      "ventilation": {
+        "name": "Ventilation",
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "antibacterial": "Antibacterial",
+              "auto": "Auto",
+              "manual": "Manual",
+              "party": "Party",
+              "recirculation": "Recirculation",
+              "sleep": "Sleep",
+              "ventilation": "Ventilation"
+            }
+          }
+        }
       }
     },
     "water_heater": {
@@ -336,6 +420,12 @@
       }
     },
     "number": {
+      "heat_pump_cool_setpoint": {
+        "name": "Cooling setpoint"
+      },
+      "heat_pump_heat_setpoint": {
+        "name": "Heating setpoint"
+      },
       "indoor_temperature_setting": {
         "name": "Indoor temperature setting"
       },
@@ -413,6 +503,9 @@
       },
       "ngb_zcw_24h": {
         "name": "24h zero-cold-water circulation"
+      },
+      "recovair_schedule_enable": {
+        "name": "Ventilation schedule"
       },
       "weather_compensation": {
         "name": "Weather compensation"
