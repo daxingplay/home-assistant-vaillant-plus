@@ -17,6 +17,7 @@ from homeassistant.components.climate.const import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import VaillantClient
@@ -40,8 +41,12 @@ BASE_FEATURES = (
 )
 SUPPORTED_HVAC_MODES = [HVACMode.HEAT, HVACMode.OFF]
 VSMART_HVAC_MODES = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
+GATEWAY_HVAC_MODES = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
 SUPPORTED_PRESET_MODES = [PRESET_COMFORT]
 NGB_PRESET_MODES = [PRESET_NONE, PRESET_BOOST, PRESET_AWAY]
+
+MODE_SETTING_CRUISING = "Cruising"
+MODE_SETTING_TIMING = "timingbycloud"
 
 NGB_HYPER_MODE_ATTR = "ngb:CH_hyper_mode"
 NGB_RAPID_SETPOINT_ATTR = "ngb:CH_rapid_setpoint"
@@ -249,7 +254,7 @@ class VaillantClimate(VaillantEntity, ClimateEntity):
             # Both families report Mode_Setting_CH: "Cruising", so both get it.
             await self.send_commands({
                 "Heating_Enable": True,
-                "Mode_Setting_CH": "Cruising",
+                "Mode_Setting_CH": MODE_SETTING_CRUISING,
             })
             self._mirror_heating_enable(True)
 
@@ -367,6 +372,64 @@ class VaillantGatewayClimate(VaillantClimate):
     # The room reading stays available as its own sensor.
     _temperature_attrs = ("Flow_temperature",)
 
+    async def async_added_to_hass(self) -> None:
+        """Register callbacks and look up whether a schedule exists."""
+        await super().async_added_to_hass()
+        task = self.hass.async_create_background_task(
+            self._async_check_heating_schedule(),
+            f"{DOMAIN} heating schedule lookup {self.device.id}",
+        )
+        # Do not write state for an entity that was removed meanwhile.
+        self.async_on_remove(task.cancel)
+
+    async def _async_check_heating_schedule(self) -> None:
+        """Find out once whether AUTO can be offered.
+
+        A failed lookup leaves AUTO offered: selecting it then reports the
+        actual error, rather than the mode silently disappearing.
+        """
+        try:
+            await self._client.get_heating_schedule()
+        except HomeAssistantError as error:
+            _LOGGER.debug("Could not look up the heating schedule: %s", error)
+            return
+        self.async_write_ha_state()
+
+    @callback
+    def update_from_latest_data(self, data: dict[str, Any]) -> None:
+        """Remember that a schedule exists once the cloud runs one."""
+        if data.get("Mode_Setting_CH") == MODE_SETTING_TIMING:
+            self._client.mark_heating_schedule_available()
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Return the list of available HVAC operation modes.
+
+        AUTO is hidden only once the cloud has confirmed there is no central
+        heating schedule to resume. It is still listed while the schedule is
+        running, which means one was created in the app after the lookup.
+        """
+        if (
+            self._client.heating_schedule_available is False
+            and self.get_device_attr("Mode_Setting_CH") != MODE_SETTING_TIMING
+        ):
+            return SUPPORTED_HVAC_MODES
+
+        return GATEWAY_HVAC_MODES
+
+    @property
+    def hvac_mode(self) -> HVACMode | None:
+        """Return the currently selected HVAC operation mode.
+
+        While the cloud schedule is running (`timingbycloud`), the gateway is
+        in AUTO even during an off period (`Heating_Enable == 0`); `hvac_action`
+        still reflects whether heating is currently enabled or firing.
+        """
+        if self.get_device_attr("Mode_Setting_CH") == MODE_SETTING_TIMING:
+            return HVACMode.AUTO
+
+        return super().hvac_mode
+
     @property
     def hvac_action(self) -> HVACAction:
         """Return whether the burner is heating, from its status code.
@@ -445,22 +508,67 @@ class VaillantGatewayClimate(VaillantClimate):
             await self.send_commands({NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_NONE})
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Select new HVAC operation mode, clearing NGB hyper mode on OFF."""
+        """Select a new HVAC operation mode.
 
-        if (
-            hvac_mode == HVACMode.OFF
-            and self._has_ngb_hyper_mode
-            and self.get_device_attr(NGB_HYPER_MODE_ATTR)
-            in (NGB_HYPER_MODE_BOOST, NGB_HYPER_MODE_AWAY)
-        ):
-            await self.send_commands({
-                "Heating_Enable": False,
-                NGB_HYPER_MODE_ATTR: NGB_HYPER_MODE_NONE,
-            })
-            self._mirror_heating_enable(False)
+        Switching back to the weekly schedule (定时模式) cannot be done by
+        writing `Mode_Setting_CH: "timingbycloud"` alone: switching away
+        suspends the cloud job, and only `/app/job/updateStatus` resumes it
+        (#84). The cloud then pushes `Mode_Setting_CH` and the current period's
+        `Heating_Enable` itself.
+        """
+        if hvac_mode == HVACMode.AUTO:
+            _LOGGER.debug("Activating cloud heating schedule for HVACMode.AUTO")
+            try:
+                await self._client.activate_heating_schedule()
+            except HomeAssistantError:
+                # If the schedule was deleted in the app, get_heating_schedule
+                # just marked it unavailable; refresh state so AUTO hides now.
+                if self.hass is not None:
+                    self.async_write_ha_state()
+                raise
+            self.set_optimistic_value("Mode_Setting_CH", MODE_SETTING_TIMING)
             return
 
+        is_timing = self.get_device_attr("Mode_Setting_CH") == MODE_SETTING_TIMING
+        if hvac_mode == HVACMode.OFF:
+            is_hyper = (
+                self._has_ngb_hyper_mode
+                and self.get_device_attr(NGB_HYPER_MODE_ATTR)
+                in (NGB_HYPER_MODE_BOOST, NGB_HYPER_MODE_AWAY)
+            )
+            if is_timing or is_hyper:
+                attrs: dict[str, Any] = {"Heating_Enable": False}
+                if is_timing:
+                    _LOGGER.debug(
+                        "Setting HVAC mode to OFF and suspending cloud schedule"
+                    )
+                    # Writing "Cruising" makes the cloud suspend the schedule job so
+                    # the next period boundary does not turn heating back on.
+                    attrs["Mode_Setting_CH"] = MODE_SETTING_CRUISING
+                if is_hyper:
+                    attrs[NGB_HYPER_MODE_ATTR] = NGB_HYPER_MODE_NONE
+                await self.send_commands(attrs)
+                self._mirror_heating_enable(False)
+                if is_timing:
+                    self._client.clear_cloud_cache("next_schedule")
+                return
+
         await super().async_set_hvac_mode(hvac_mode)
+        if hvac_mode == HVACMode.HEAT and is_timing:
+            self._client.clear_cloud_cache("next_schedule")
+
+    async def async_turn_on(self) -> None:
+        """Turn the central heating on, leaving a running schedule alone.
+
+        AUTO is already an "on" mode, even during a scheduled off period;
+        switching it to HEAT would suspend the schedule, which `turn_on` from
+        an automation should not do. Select HEAT explicitly to override it.
+        """
+        if self.hvac_mode == HVACMode.AUTO:
+            _LOGGER.debug("Heating schedule is running, turn_on leaves it alone")
+            return
+
+        await super().async_turn_on()
 
     @property
     def min_temp(self) -> float:
