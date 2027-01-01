@@ -1,6 +1,13 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.5.0 (2026-12-31)
+* **Official `m³` gas consumption statistics sensors (#102).** Added 6 Energy Dashboard-ready `GAS` (`m³`, `total_increasing`) sensors for daily and monthly total, central heating, and domestic hot water consumption on gas-capable boilers and gateways (`cloud_gas_daily_total`, `cloud_gas_daily_ch`, `cloud_gas_daily_dhw`, `cloud_gas_monthly_total`, `cloud_gas_monthly_ch`, `cloud_gas_monthly_dhw`), backed by a shared per-client cache.
+* **Cloud schedule sensor & management services (#102).** Added a diagnostic `Next scheduled execution` (`cloud_next_schedule`) sensor plus 5 Home Assistant services (`vaillant_plus.list_schedules`, `set_schedule_status`, `add_schedule`, `update_schedule`, `delete_schedule`) to inspect and manage cloud schedules.
+* **Unread messages, outdoor weather, eBUS diagnostic check & device alias (#102).** Added an `Unread messages` diagnostic sensor with recent message summaries, cloud outdoor temperature / humidity / PM2.5 sensors when the home reports a weather location ID (redacted in diagnostics), an `eBUS diagnostic check` button on familyCONNECT gateways, and the `vaillant_plus.set_device_alias` service.
+* **Full English and Simplified Chinese translations** for all new entities and services.
+* **Requires `vaillant-plus-cn-api` 2.6.0**, which adds `Device.location_id`, schedule `add_job` / `delete_job`, message/maintenance endpoints, outdoor weather endpoints, `check_ebus`, and `update_device_alias`.
+
 ## v2.4.0 (2026-12-31)
 * **Gas Water Heater (`GWH-gateway` & `turboMAG`) support (#99).** Added `VaillantDeviceType.GWH` and `VaillantGasWaterHeater` with power and target temperature control (`GWH:GWH_enable` / `GWH:GWH_setpoint` on gateway-fronted units, `DHW_switch` / `DHW_setpoint` on standalone `turboMAG` units), plus zero-cold-water and appliance diagnostic sensors (`GWH:GWH_mode`, `GWH:ZCW_status`, `GWH_pump_work_mode`, `Appliance_State`, `GWH:ZCW_enable`, `Circulation_demand`, `Circulation_setpoint_accomplish`).
 * **`eloCIRC` hot water circulation pump support (#99).** Added `VaillantDeviceType.ELOCIRC` with preheat switch (`Pump_mode`), circulation speed and tank/return temperature level selects (`Pump_Speed_Set`, `T2_Set`, `T3_Set`), tank/return pipe temperature and PWM sensors (`T2_Get`, `T3_Get`, `Pump_Rev_PWM`), and pump/heating status binary sensors (`Pump_Switch`, `HT_effective_flag`, `Temp_Accomplish`, `Pump_not_reach`).
