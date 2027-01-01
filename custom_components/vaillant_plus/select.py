@@ -27,6 +27,22 @@ MODE_SETTING_DHW_VALUE_MAP = (
     ("cruising", "Cruising"),
     ("active", "Active"),
 )
+ELOCIRC_LEVEL_OPTIONS = ["low", "medium", "high"]
+ELOCIRC_PUMP_SPEED_VALUE_MAP = (
+    ("low", "低速"),
+    ("medium", "中速"),
+    ("high", "高速"),
+)
+ELOCIRC_TEMP_LEVEL_VALUE_MAP = (
+    ("low", "低"),
+    ("medium", "中"),
+    ("high", "高"),
+)
+ELOCIRC_LEVEL_READ_ALIASES = (
+    ("2", "low"),
+    ("1", "medium"),
+    ("0", "high"),
+)
 
 
 @dataclass(frozen=True)
@@ -35,6 +51,7 @@ class VaillantSelectEntityDescription(SelectEntityDescription):
 
     numeric_payload: bool = False
     value_map: tuple[tuple[str, str], ...] = ()
+    read_aliases: tuple[tuple[str, str], ...] = ()
 
 
 SELECT_DESCRIPTIONS: tuple[VaillantSelectEntityDescription, ...] = (
@@ -68,6 +85,33 @@ SELECT_DESCRIPTIONS: tuple[VaillantSelectEntityDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         value_map=MODE_SETTING_DHW_VALUE_MAP,
     ),
+    VaillantSelectEntityDescription(
+        key="Pump_Speed_Set",
+        name="Circulation pump speed",
+        translation_key="elocirc_pump_speed",
+        options=ELOCIRC_LEVEL_OPTIONS,
+        entity_category=EntityCategory.CONFIG,
+        value_map=ELOCIRC_PUMP_SPEED_VALUE_MAP,
+        read_aliases=ELOCIRC_LEVEL_READ_ALIASES,
+    ),
+    VaillantSelectEntityDescription(
+        key="T2_Set",
+        name="Tank temperature level",
+        translation_key="elocirc_tank_temp_level",
+        options=ELOCIRC_LEVEL_OPTIONS,
+        entity_category=EntityCategory.CONFIG,
+        value_map=ELOCIRC_TEMP_LEVEL_VALUE_MAP,
+        read_aliases=ELOCIRC_LEVEL_READ_ALIASES,
+    ),
+    VaillantSelectEntityDescription(
+        key="T3_Set",
+        name="Return pipe temperature level",
+        translation_key="elocirc_return_temp_level",
+        options=ELOCIRC_LEVEL_OPTIONS,
+        entity_category=EntityCategory.CONFIG,
+        value_map=ELOCIRC_TEMP_LEVEL_VALUE_MAP,
+        read_aliases=ELOCIRC_LEVEL_READ_ALIASES,
+    ),
 )
 
 
@@ -86,7 +130,12 @@ def _format_option(
     raw = str(value)
     if description.value_map:
         reverse = {cloud_val: opt for opt, cloud_val in description.value_map}
-        return reverse.get(raw, raw)
+        if raw in reverse:
+            return reverse[raw]
+    if description.read_aliases:
+        aliases = dict(description.read_aliases)
+        if raw in aliases:
+            return aliases[raw]
     return raw
 
 

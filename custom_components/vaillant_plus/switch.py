@@ -61,6 +61,13 @@ SWITCH_DESCRIPTIONS: tuple[VaillantSwitchEntityDescription, ...] = (
         turn_on_attrs=(("ngb:ZCW_enable", 1), ("ngb:ZCW_24h", 1)),
         turn_off_attrs=(("ngb:ZCW_enable", 0), ("ngb:ZCW_24h", 0)),
     ),
+    VaillantSwitchEntityDescription(
+        key="Pump_mode",
+        name="Hot water circulation preheat",
+        translation_key="elocirc_pump_mode",
+        turn_on_attrs=(("Pump_mode", True),),
+        turn_off_attrs=(("Pump_mode", False),),
+    ),
 )
 
 

@@ -21,6 +21,7 @@ from .const import (
     WATER_HEATER_ON,
     API_CLIENT,
 )
+from .device import VaillantDeviceType, resolve_device_type
 from .discovery import MissingAttributeWarning, async_register_discovery
 from .entity import VaillantEntity
 from .utils import valid_temperature
@@ -43,6 +44,9 @@ DHW_ENABLE_ATTRS = (
     "DHW_switch",
 )
 DHW_SETPOINT_ATTRS = ("Current_DHW_Setpoint", "DHW_readSetPoint", "DHW_setpoint")
+GWH_ENABLE_ATTR = "GWH:GWH_enable"
+GWH_SETPOINT_ATTR = "GWH:GWH_setpoint"
+GWH_DISCOVERY_ATTRS = (GWH_SETPOINT_ATTR, GWH_ENABLE_ATTR) + DHW_SETPOINT_ATTRS
 
 SUPPORTED_FEATURES = (
     WaterHeaterEntityFeature.TARGET_TEMPERATURE
@@ -68,6 +72,21 @@ async def async_setup_entry(
     def async_new_water_heater(device_attrs: dict[str, Any]):
         if "water_heater" in added_entities:
             _LOGGER.debug("Already added water_heater device. skip.")
+            return
+
+        device_type = resolve_device_type(client.device)
+        if device_type is VaillantDeviceType.ELOCIRC:
+            return
+
+        if device_type is VaillantDeviceType.GWH or (
+            GWH_SETPOINT_ATTR in device_attrs or GWH_ENABLE_ATTR in device_attrs
+        ):
+            if all(device_attrs.get(attr) is None for attr in GWH_DISCOVERY_ATTRS):
+                missing_attribute_warning.report(GWH_DISCOVERY_ATTRS, device_attrs)
+                return
+            _LOGGER.debug("New gas water heater found, %s", device_attrs)
+            added_entities.append("water_heater")
+            async_add_devices([VaillantGasWaterHeater(client)])
             return
 
         if all(device_attrs.get(attr) is None for attr in DHW_SETPOINT_ATTRS):
@@ -223,3 +242,46 @@ class VaillantWaterHeater(VaillantEntity, WaterHeaterEntity):
         if value is None:
             return DEFAULT_MAX_TEMPERATURE
         return value
+
+
+class VaillantGasWaterHeater(VaillantWaterHeater):
+    """Vaillant Gas Water Heater (GWH-gateway and turboMAG)."""
+
+    @property
+    def _is_gateway_gwh(self) -> bool:
+        """Return True when the device uses gateway `GWH:*` attributes."""
+        return (
+            GWH_SETPOINT_ATTR in self.device_attrs
+            or GWH_ENABLE_ATTR in self.device_attrs
+        )
+
+    def _dhw_enabled_value(self) -> Any:
+        """Return the current enable value for GWH-gateway or turboMAG."""
+        if self._is_gateway_gwh:
+            return self.get_device_attr(GWH_ENABLE_ATTR)
+        return super()._dhw_enabled_value()
+
+    def _dhw_target_temperature_value(self) -> Any:
+        """Return the current target temperature for GWH-gateway or turboMAG."""
+        if self._is_gateway_gwh:
+            return valid_temperature(self.get_device_attr(GWH_SETPOINT_ATTR))
+        return super()._dhw_target_temperature_value()
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Set new target temperature."""
+        new_temperature = kwargs.get(ATTR_TEMPERATURE)
+        if new_temperature is None:
+            return
+        attr = GWH_SETPOINT_ATTR if self._is_gateway_gwh else "DHW_setpoint"
+        await self.send_command(attr, new_temperature)
+
+    async def _async_set_dhw_enabled(self, enabled: bool) -> None:
+        """Turn the gas water heater on or off."""
+        value = 1 if enabled else 0
+        if self._is_gateway_gwh:
+            attr = GWH_ENABLE_ATTR
+        elif "DHW_switch" in self.device_attrs:
+            attr = "DHW_switch"
+        else:
+            attr = "WarmStar_Tank_Loading_Enable"
+        await self.send_command(attr, value)

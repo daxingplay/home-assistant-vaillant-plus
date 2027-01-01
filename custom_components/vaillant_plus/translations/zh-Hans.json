@@ -28,6 +28,9 @@
     },
     "entity": {
         "sensor": {
+            "appliance_state": {
+                "name": "设备运行状态"
+            },
             "burn_status": {
                 "name": "燃烧状态"
             },
@@ -63,6 +66,15 @@
             },
             "ebus_status": {
                 "name": "eBUS 状态"
+            },
+            "elocirc_pump_speed_pwm": {
+                "name": "循环泵转速 PWM"
+            },
+            "elocirc_return_temperature": {
+                "name": "回水管温度"
+            },
+            "elocirc_tank_temperature": {
+                "name": "水箱温度"
             },
             "fan_speed": {
                 "name": "风机转速"
@@ -160,6 +172,15 @@
             "gateway_fault_list_5": {
                 "name": "网关故障列表 5"
             },
+            "gwh_mode": {
+                "name": "燃气热水器模式"
+            },
+            "gwh_pump_work_mode": {
+                "name": "热水器循环泵模式"
+            },
+            "gwh_zcw_status": {
+                "name": "零冷水状态"
+            },
             "heating_curve": {
                 "name": "采暖曲线"
             },
@@ -234,11 +255,32 @@
             "circulation_enable": {
                 "name": "循环泵状态"
             },
+            "circulation_demand": {
+                "name": "循环需求"
+            },
+            "circulation_setpoint_accomplish": {
+                "name": "循环温度已达标"
+            },
+            "elocirc_heating_active": {
+                "name": "水箱加热中"
+            },
+            "elocirc_pump_not_reached": {
+                "name": "循环温度未达标"
+            },
+            "elocirc_pump_running": {
+                "name": "循环泵运行中"
+            },
+            "elocirc_temp_accomplished": {
+                "name": "目标温度已达标"
+            },
             "enabled_dhw": {
                 "name": "生活热水开启状态"
             },
             "enabled_heating": {
                 "name": "壁挂炉采暖状态"
+            },
+            "gwh_zcw_enable": {
+                "name": "零冷水已启用"
             },
             "heating_enable": {
                 "name": "暖气开启状态"
@@ -316,6 +358,30 @@
                     "warmstart": "热启动"
                 }
             },
+            "elocirc_pump_speed": {
+                "name": "循环泵转速",
+                "state": {
+                    "low": "低速",
+                    "medium": "中速",
+                    "high": "高速"
+                }
+            },
+            "elocirc_return_temp_level": {
+                "name": "回水温度档位",
+                "state": {
+                    "low": "低",
+                    "medium": "中",
+                    "high": "高"
+                }
+            },
+            "elocirc_tank_temp_level": {
+                "name": "水箱温度档位",
+                "state": {
+                    "low": "低",
+                    "medium": "中",
+                    "high": "高"
+                }
+            },
             "heating_curve": {
                 "name": "采暖曲线"
             },
@@ -336,6 +402,9 @@
             }
         },
         "switch": {
+            "elocirc_pump_mode": {
+                "name": "即热循环预热"
+            },
             "ngb_ch_weather_compensation": {
                 "name": "气候补偿"
             },

@@ -103,3 +103,32 @@ def test_missing_fields_do_not_raise():
         id = "1"
 
     assert resolve_device_type(_OldDevice()) is VaillantDeviceType.VSMART
+
+
+def test_gwh_gateway_resolves_as_gwh_over_gateway():
+    """A GWH-gateway shares WiFiGateway / platform=1 but its subProductKey wins."""
+    device = _device(
+        platform=1,
+        product_key="dab9eda3bec64b9b8a76508b2f5a3e3a",
+        sub_product_key="f47c51c89915d1288e4b1d1c3b705512",
+        product_verbose_name="WiFiGateway",
+    )
+    assert resolve_device_type(device) is VaillantDeviceType.GWH
+
+
+def test_turbomag_resolves_as_gwh():
+    """turboMAG standalone gas water heaters resolve as GWH."""
+    for product_key in (
+        "4ded9ed2d02c43a4a99ce2c41e18bc86",
+        "7b2a3767347c438b994765fefd4e2632",
+    ):
+        assert resolve_device_type(_device(product_key=product_key)) is VaillantDeviceType.GWH
+
+
+def test_elocirc_resolves_as_elocirc():
+    """eloCIRC circulation pump resolves as ELOCIRC."""
+    device = _device(
+        product_key="cc381b83261c44e3871116dd33ee1850",
+        product_verbose_name="eloCIRC",
+    )
+    assert resolve_device_type(device) is VaillantDeviceType.ELOCIRC

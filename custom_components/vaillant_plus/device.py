@@ -25,6 +25,19 @@ _LOGGER = logging.getLogger(__name__)
 # first: `platform` alone does not separate the families (see below).
 _GATEWAY_VERBOSE_NAME = "WiFiGateway"
 
+# Explicit sub-product / product keys for additional Vaillant China device
+# families. Checked before `_GATEWAY_VERBOSE_NAME` / `platform` because
+# gateway-fronted appliances (e.g. GWH-gateway) share `WiFiGateway` and
+# `platform == 1` with central-heating boiler gateways.
+_SUBPK_GWH = "f47c51c89915d1288e4b1d1c3b705512"
+_PK_TURBOMAG = frozenset(
+    {
+        "4ded9ed2d02c43a4a99ce2c41e18bc86",
+        "7b2a3767347c438b994765fefd4e2632",
+    }
+)
+_PK_ELOCIRC = "cc381b83261c44e3871116dd33ee1850"
+
 # Observed values of the `platform` field, which is a family flag rather than
 # a per-SKU identifier: a vSMART (productId 75) reports 0, and a gateway
 # (productId 81) usually reports 1. It is not exclusive, though: a
@@ -39,20 +52,32 @@ class VaillantDeviceType(Enum):
 
     VSMART = "vsmart"
     GATEWAY = "gateway"
+    GWH = "gwh"
+    ELOCIRC = "elocirc"
 
 
 def resolve_device_type(device: Any) -> VaillantDeviceType:
     """Return the product family of ``device``.
 
-    Resolves to GATEWAY only on positive evidence. Anything unrecognised is
-    treated as a vSMART, which is what every installation did before gateways
-    were supported at all, so an unknown device can never change the
-    behaviour of a working setup - it can only fail to gain the new one.
+    Resolves to GATEWAY, GWH, or ELOCIRC only on positive evidence. Anything
+    unrecognised is treated as a vSMART, which is what every installation did
+    before other families were supported, so an unknown device can never
+    change the behaviour of a working setup - it can only fail to gain the
+    new one.
 
     An unrecognised device is logged with its full identity, so the first
     report of a misresolved device is a one line fix rather than another wait
     for hardware.
     """
+    sub_product_key = getattr(device, "sub_product_key", None)
+    product_key = getattr(device, "product_key", None)
+
+    if sub_product_key == _SUBPK_GWH or product_key in _PK_TURBOMAG:
+        return VaillantDeviceType.GWH
+
+    if product_key == _PK_ELOCIRC:
+        return VaillantDeviceType.ELOCIRC
+
     platform = getattr(device, "platform", None)
 
     # The verbose name names the family outright, so it wins over `platform`,
