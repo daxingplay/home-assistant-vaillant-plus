@@ -21,6 +21,7 @@ from .const import (
     DOMAIN,
     EVT_TOKEN_UPDATED,
 )
+from .services import async_register_services
 
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
@@ -46,11 +47,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         DOMAIN,
         {API_CLIENT: {}, DISPATCHERS: {}},
     )
+    await async_register_services(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Vaillant Plus from a config entry."""
+
+    await async_register_services(hass)
 
     token = Token.deserialize(entry.data.get(CONF_TOKEN))
     device_id = entry.data.get(CONF_DID)

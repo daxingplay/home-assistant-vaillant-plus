@@ -1,6 +1,7 @@
 """Vaillant sensors."""
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 from typing import Any
 
@@ -20,18 +21,29 @@ from homeassistant.const import (
     UnitOfEnergy,
     UnitOfPressure,
     UnitOfTemperature,
+    UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from vaillant_plus_cn_api import (
+    GAS_STATISTICS_DAILY,
+    GAS_STATISTICS_MONTHLY,
+    VaillantError,
+)
 
 from .client import VaillantClient
 from .const import CONF_DID, DOMAIN, API_CLIENT
+from .device import VaillantDeviceType, resolve_device_type
 from .discovery import async_register_discovery
 from .entity import VaillantEntity
 from .faults import FAULT_LIST_KEYS, is_active_fault_code, lookup_fault_info
 from .utils import decode_gas_consumption, valid_temperature
 
 _LOGGER = logging.getLogger(__name__)
+
+# Polling cadence for cloud-fetched sensors (gas statistics, schedule, messages, weather).
+# Websocket sensors keep should_poll = False and are unaffected.
+SCAN_INTERVAL = timedelta(minutes=30)
 
 
 SENSOR_DESCRIPTIONS = (
@@ -655,6 +667,130 @@ SENSOR_DESCRIPTIONS = (
         translation_key="heat_pump_silence_mode",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    SensorEntityDescription(
+        key="cloud_gas_daily_total",
+        name="Gas consumption today (m³)",
+        translation_key="cloud_gas_daily_total",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_gas_daily_ch",
+        name="Central heating gas consumption today (m³)",
+        translation_key="cloud_gas_daily_ch",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_gas_daily_dhw",
+        name="Domestic hot water gas consumption today (m³)",
+        translation_key="cloud_gas_daily_dhw",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_gas_monthly_total",
+        name="Gas consumption this month (m³)",
+        translation_key="cloud_gas_monthly_total",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_gas_monthly_ch",
+        name="Central heating gas consumption this month (m³)",
+        translation_key="cloud_gas_monthly_ch",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_gas_monthly_dhw",
+        name="Domestic hot water gas consumption this month (m³)",
+        translation_key="cloud_gas_monthly_dhw",
+        device_class=SensorDeviceClass.GAS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="cloud_next_schedule",
+        name="Next scheduled execution",
+        translation_key="cloud_next_schedule",
+        icon="mdi:calendar-clock",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="cloud_unread_messages",
+        name="Unread messages",
+        translation_key="cloud_unread_messages",
+        icon="mdi:bell-badge",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    SensorEntityDescription(
+        key="cloud_outdoor_temperature",
+        name="Cloud outdoor temperature",
+        translation_key="cloud_outdoor_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SensorEntityDescription(
+        key="cloud_outdoor_humidity",
+        name="Cloud outdoor humidity",
+        translation_key="cloud_outdoor_humidity",
+        device_class=SensorDeviceClass.HUMIDITY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    SensorEntityDescription(
+        key="cloud_outdoor_pm25",
+        name="Cloud outdoor PM2.5",
+        translation_key="cloud_outdoor_pm25",
+        device_class=SensorDeviceClass.PM25,
+        native_unit_of_measurement=CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+)
+
+_SENSOR_DESCRIPTION_BY_KEY: dict[str, SensorEntityDescription] = {
+    description.key: description for description in SENSOR_DESCRIPTIONS
+}
+
+# Mapping of cloud gas statistics sensor key -> (period, detail_field, chart_field)
+_CLOUD_GAS_SENSORS: dict[str, tuple[str, str, str]] = {
+    "cloud_gas_daily_total": (GAS_STATISTICS_DAILY, "total", "totalValues"),
+    "cloud_gas_daily_ch": (GAS_STATISTICS_DAILY, "ch", "chValues"),
+    "cloud_gas_daily_dhw": (GAS_STATISTICS_DAILY, "dhw", "dhwValues"),
+    "cloud_gas_monthly_total": (GAS_STATISTICS_MONTHLY, "total", "totalValues"),
+    "cloud_gas_monthly_ch": (GAS_STATISTICS_MONTHLY, "ch", "chValues"),
+    "cloud_gas_monthly_dhw": (GAS_STATISTICS_MONTHLY, "dhw", "dhwValues"),
+}
+_CLOUD_WEATHER_SENSORS: dict[str, str] = {
+    "cloud_outdoor_temperature": "temperature",
+    "cloud_outdoor_humidity": "humidity",
+    "cloud_outdoor_pm25": "pm25",
+}
+CLOUD_SENSOR_KEYS = frozenset(
+    set(_CLOUD_GAS_SENSORS)
+    | set(_CLOUD_WEATHER_SENSORS)
+    | {"cloud_next_schedule", "cloud_unread_messages"}
+)
+_SCHEDULE_DEVICE_TYPES = frozenset(
+    {
+        VaillantDeviceType.VSMART,
+        VaillantDeviceType.GATEWAY,
+        VaillantDeviceType.GWH,
+    }
 )
 
 
@@ -694,14 +830,75 @@ async def async_setup_entry(
     @callback
     def async_new_entities(device_attrs: dict[str, Any]):
         _LOGGER.debug("add vaillant sensor entities. device attrs: %s", device_attrs)
-        new_entities = []
+        new_entities: list[SensorEntity] = []
         for description in SENSOR_DESCRIPTIONS:
+            if description.key in CLOUD_SENSOR_KEYS:
+                continue
             if (
                 _attribute(description) in device_attrs
                 and description.key not in added_entities
             ):
                 new_entities.append(VaillantSensorEntity(client, description))
                 added_entities.append(description.key)
+
+        device = client.device
+        device_type = resolve_device_type(device)
+
+        has_gas_stats = device_type in _SCHEDULE_DEVICE_TYPES and (
+            any(attr.startswith("gas_") for attr in device_attrs)
+            or (
+                callable(getattr(device, "has_capability", None))
+                and device.has_capability("emf")
+            )
+        )
+        if has_gas_stats:
+            for key, (period, detail_field, chart_field) in _CLOUD_GAS_SENSORS.items():
+                if key not in added_entities:
+                    new_entities.append(
+                        VaillantGasStatisticsSensor(
+                            client,
+                            _SENSOR_DESCRIPTION_BY_KEY[key],
+                            period=period,
+                            detail_field=detail_field,
+                            chart_field=chart_field,
+                        )
+                    )
+                    added_entities.append(key)
+
+        if (
+            device_type in _SCHEDULE_DEVICE_TYPES
+            and getattr(device, "mac", "")
+            and "cloud_next_schedule" not in added_entities
+        ):
+            new_entities.append(
+                VaillantNextScheduleSensor(
+                    client, _SENSOR_DESCRIPTION_BY_KEY["cloud_next_schedule"]
+                )
+            )
+            added_entities.append("cloud_next_schedule")
+
+        if (
+            getattr(device, "is_manager", False)
+            and "cloud_unread_messages" not in added_entities
+        ):
+            new_entities.append(
+                VaillantUnreadMessagesSensor(
+                    client, _SENSOR_DESCRIPTION_BY_KEY["cloud_unread_messages"]
+                )
+            )
+            added_entities.append("cloud_unread_messages")
+
+        if getattr(device, "location_id", ""):
+            for key, field_name in _CLOUD_WEATHER_SENSORS.items():
+                if key not in added_entities:
+                    new_entities.append(
+                        VaillantOutdoorWeatherSensor(
+                            client,
+                            _SENSOR_DESCRIPTION_BY_KEY[key],
+                            field_name=field_name,
+                        )
+                    )
+                    added_entities.append(key)
 
         if len(new_entities) > 0:
             async_add_entities(new_entities)
@@ -773,3 +970,172 @@ class VaillantSensorEntity(VaillantEntity, SensorEntity):
             and self.hass is not None
         ):
             self.hass.async_create_task(self._async_load_fault_codes())
+
+
+def _parse_float(value: Any) -> float | None:
+    """Convert a cloud numeric field to float, ignoring booleans and invalid values."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class _VaillantCloudSensorBase(VaillantEntity, SensorEntity):
+    """Base class for periodically polled Vaillant cloud sensors."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        client: VaillantClient,
+        description: SensorEntityDescription,
+    ) -> None:
+        super().__init__(client)
+        self.entity_description = description
+        self._extra_attrs: dict[str, Any] | None = None
+
+    @property
+    def should_poll(self) -> bool:
+        """Poll the Vaillant cloud API periodically."""
+        return True
+
+    @property
+    def unique_id(self) -> str | None:
+        """Return a unique ID."""
+        return f"{self.device.id}_{self.entity_description.key}"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return optional diagnostic metadata."""
+        return self._extra_attrs
+
+
+class VaillantGasStatisticsSensor(_VaillantCloudSensorBase):
+    """Official m³ gas consumption statistics sensor from the Vaillant cloud API."""
+
+    def __init__(
+        self,
+        client: VaillantClient,
+        description: SensorEntityDescription,
+        *,
+        period: str,
+        detail_field: str,
+        chart_field: str,
+    ) -> None:
+        super().__init__(client, description)
+        self._period = period
+        self._detail_field = detail_field
+        self._chart_field = chart_field
+
+    async def async_update(self) -> None:
+        """Refresh gas statistics from the shared client cache."""
+        try:
+            data = await self._client.async_get_gas_statistics(self._period)
+        except VaillantError as err:
+            _LOGGER.debug("Failed to refresh gas statistics (%s): %s", self._period, err)
+            return
+
+        if not isinstance(data, dict) or not data:
+            return
+
+        value: float | None = None
+        date_label: str | None = None
+
+        detail_data = data.get("detailData")
+        if isinstance(detail_data, list) and detail_data:
+            latest = detail_data[-1]
+            if isinstance(latest, dict):
+                value = _parse_float(latest.get(self._detail_field))
+                raw_date = latest.get("day") or latest.get("month") or latest.get("date")
+                if raw_date is not None:
+                    date_label = str(raw_date)
+
+        if value is None:
+            chart_data = data.get("chartData")
+            if isinstance(chart_data, dict):
+                values = chart_data.get(self._chart_field)
+                if isinstance(values, list) and values:
+                    value = _parse_float(values[-1])
+                labels = chart_data.get("labels")
+                if date_label is None and isinstance(labels, list) and labels:
+                    date_label = str(labels[-1])
+
+        self._attr_native_value = value
+        attrs: dict[str, Any] = {"period": self._period}
+        if date_label:
+            attrs["date"] = date_label
+        if data.get("unit"):
+            attrs["cloud_unit"] = str(data["unit"])
+        self._extra_attrs = attrs
+
+
+class VaillantNextScheduleSensor(_VaillantCloudSensorBase):
+    """Next scheduled cloud job execution time sensor."""
+
+    async def async_update(self) -> None:
+        """Refresh the next scheduled execution time."""
+        try:
+            data = await self._client.async_get_next_job_execute_time()
+        except VaillantError as err:
+            _LOGGER.debug("Failed to refresh next schedule execution: %s", err)
+            return
+
+        if isinstance(data, dict):
+            exec_date = str(data.get("executeDate") or "").strip()
+            exec_time = str(data.get("time") or "").strip()
+            combined = " ".join(part for part in (exec_date, exec_time) if part)
+            self._attr_native_value = combined or None
+            self._extra_attrs = {
+                key: val
+                for key, val in data.items()
+                if key in ("executeDate", "time", "type", "status", "temperature")
+                and val is not None
+            } or None
+        elif isinstance(data, str) and data.strip():
+            self._attr_native_value = data.strip()
+            self._extra_attrs = None
+        else:
+            self._attr_native_value = None
+            self._extra_attrs = None
+
+
+class VaillantUnreadMessagesSensor(_VaillantCloudSensorBase):
+    """Account unread notifications and maintenance alerts sensor."""
+
+    async def async_update(self) -> None:
+        """Refresh unread message count and recent summaries."""
+        try:
+            info = await self._client.async_get_unread_messages_info()
+        except VaillantError as err:
+            _LOGGER.debug("Failed to refresh unread messages: %s", err)
+            return
+
+        self._attr_native_value = info.get("count", 0)
+        messages = info.get("messages")
+        self._extra_attrs = {"recent_messages": messages} if messages else None
+
+
+class VaillantOutdoorWeatherSensor(_VaillantCloudSensorBase):
+    """Cloud outdoor temperature, humidity, or PM2.5 sensor for the home location."""
+
+    def __init__(
+        self,
+        client: VaillantClient,
+        description: SensorEntityDescription,
+        *,
+        field_name: str,
+    ) -> None:
+        super().__init__(client, description)
+        self._field_name = field_name
+
+    async def async_update(self) -> None:
+        """Refresh outdoor weather measurements from the shared client cache."""
+        try:
+            weather = await self._client.async_get_outdoor_weather()
+        except VaillantError as err:
+            _LOGGER.debug("Failed to refresh cloud outdoor weather: %s", err)
+            return
+
+        self._attr_native_value = weather.get(self._field_name)

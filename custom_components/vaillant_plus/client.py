@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any, Callable
 
 from homeassistant.core import HomeAssistant, callback
@@ -13,6 +14,9 @@ from homeassistant.helpers.dispatcher import (
 )
 from vaillant_plus_cn_api import (
     EVT_DEVICE_ATTR_UPDATE,
+    GAS_STATISTICS_DAILY,
+    JOB_STATUS_ACTIVE,
+    JOB_TYPE_CH,
     Device,
     InvalidAuthError,
     Token,
@@ -55,6 +59,7 @@ class VaillantClient:
         self._device: Device | None = None
         self._sw_version: str | None = None
         self._token = token
+        self._cloud_cache: dict[str, tuple[float, Any]] = {}
 
         self._api_client = VaillantApiClient(session=get_aiohttp_session(self._hass))
         # Reuse the token stored in the config entry. Without this every start
@@ -381,6 +386,220 @@ class VaillantClient:
         except VaillantError as err:
             _LOGGER.warning("Failed to trigger OTA upgrade: %s", err)
             return False
+
+    def _get_cached(self, key: str, ttl_seconds: float) -> tuple[bool, Any]:
+        """Return (True, value) if a cached cloud response is still fresh."""
+        entry = self._cloud_cache.get(key)
+        if entry is None:
+            return False, None
+        fetched_at, value = entry
+        if time.monotonic() - fetched_at < ttl_seconds:
+            return True, value
+        return False, None
+
+    def _set_cached(self, key: str, value: Any) -> Any:
+        """Store a cloud response with the current monotonic timestamp."""
+        self._cloud_cache[key] = (time.monotonic(), value)
+        return value
+
+    def clear_cloud_cache(self, prefix: str = "") -> None:
+        """Invalidate cached cloud responses (optionally matching a key prefix)."""
+        if not prefix:
+            self._cloud_cache.clear()
+            return
+        for key in [k for k in self._cloud_cache if k.startswith(prefix)]:
+            self._cloud_cache.pop(key, None)
+
+    async def async_get_gas_statistics(
+        self, period: str = GAS_STATISTICS_DAILY, *, cache_ttl: float = 1800.0
+    ) -> dict[str, Any]:
+        """Fetch official m³ gas consumption statistics for this device."""
+        if self._device is None or not self._device.product_key:
+            return {}
+        cache_key = f"gas_stats:{period}"
+        hit, cached = self._get_cached(cache_key, cache_ttl)
+        if hit:
+            return cached
+        data = await self._call_with_auth_retry(
+            self._api_client.get_gas_consumption_statistics,
+            self._device.product_key,
+            self._device_id,
+            period,
+        )
+        return self._set_cached(cache_key, data if isinstance(data, dict) else {})
+
+    async def async_get_job_list(
+        self, job_type: str = JOB_TYPE_CH
+    ) -> list[dict[str, Any]]:
+        """Fetch cloud schedule jobs for this device."""
+        if self._device is None or not self._device.mac:
+            return []
+        return await self._call_with_auth_retry(
+            self._api_client.get_job_list,
+            self._device.mac,
+            job_type,
+        )
+
+    async def async_add_job(self, job: dict[str, Any]) -> Any:
+        """Create a cloud schedule job for this device."""
+        if self._device is None:
+            raise HomeAssistantError("Device is not connected")
+        payload = dict(job)
+        if self._device.mac and "mac" not in payload:
+            payload["mac"] = self._device.mac
+        result = await self._call_with_auth_retry(self._api_client.add_job, payload)
+        self.clear_cloud_cache("next_schedule")
+        return result
+
+    async def async_update_job(self, job: dict[str, Any]) -> None:
+        """Update an existing cloud schedule job."""
+        if self._device is None:
+            raise HomeAssistantError("Device is not connected")
+        payload = dict(job)
+        if self._device.mac and "mac" not in payload:
+            payload["mac"] = self._device.mac
+        await self._call_with_auth_retry(self._api_client.update_job, payload)
+        self.clear_cloud_cache("next_schedule")
+
+    async def async_update_job_status(
+        self,
+        job_id: int | str,
+        status: str = JOB_STATUS_ACTIVE,
+        execute: bool = True,
+    ) -> None:
+        """Enable or suspend a cloud schedule job."""
+        await self._call_with_auth_retry(
+            self._api_client.update_job_status, job_id, status, execute
+        )
+        self.clear_cloud_cache("next_schedule")
+
+    async def async_delete_job(self, job_id: int | str) -> None:
+        """Delete a cloud schedule job by ID."""
+        await self._call_with_auth_retry(self._api_client.delete_job, job_id)
+        self.clear_cloud_cache("next_schedule")
+
+    async def async_get_next_job_execute_time(
+        self, *, cache_ttl: float = 900.0
+    ) -> Any:
+        """Fetch the next cloud schedule execution time for this device."""
+        if self._device is None or not self._device.mac:
+            return None
+        hit, cached = self._get_cached("next_schedule", cache_ttl)
+        if hit:
+            return cached
+        data = await self._call_with_auth_retry(
+            self._api_client.get_next_job_execute_time, self._device.mac
+        )
+        return self._set_cached("next_schedule", data)
+
+    async def async_get_unread_messages_info(
+        self, *, cache_ttl: float = 900.0
+    ) -> dict[str, Any]:
+        """Fetch unread message count and recent message summaries."""
+        hit, cached = self._get_cached("messages", cache_ttl)
+        if hit:
+            return cached
+
+        count = await self._call_with_auth_retry(
+            self._api_client.get_unread_message_count
+        )
+        records: list[dict[str, Any]] = []
+        if count > 0:
+            try:
+                raw_records = await self._call_with_auth_retry(
+                    self._api_client.get_message_list,
+                    self._token.username,
+                    1,
+                    5,
+                )
+                for item in raw_records[:5]:
+                    records.append(
+                        {
+                            "id": item.get("id"),
+                            "title": item.get("title") or item.get("msgTitle"),
+                            "type": item.get("type") or item.get("msgType"),
+                            "create_time": item.get("createTime") or item.get("ctime"),
+                            "read": item.get("readFlag") or item.get("isRead"),
+                        }
+                    )
+            except VaillantError as err:
+                _LOGGER.debug("Failed to fetch recent messages: %s", err)
+
+        return self._set_cached("messages", {"count": count, "messages": records})
+
+    async def async_check_ebus(self) -> Any:
+        """Trigger a cloud eBUS communication diagnostic check for this gateway."""
+        if self._device is None or not self._device.product_key or not self._device.mac:
+            raise HomeAssistantError("Device metadata is unavailable for eBUS check")
+        return await self._call_with_auth_retry(
+            self._api_client.check_ebus,
+            self._device.product_key,
+            self._device.mac,
+        )
+
+    async def async_get_outdoor_weather(
+        self, *, cache_ttl: float = 900.0
+    ) -> dict[str, float | None]:
+        """Fetch cloud outdoor temperature, humidity, and PM2.5 for the home location."""
+        location_id = getattr(self._device, "location_id", "") if self._device else ""
+        if not location_id:
+            return {}
+        hit, cached = self._get_cached("outdoor_weather", cache_ttl)
+        if hit:
+            return cached
+
+        result: dict[str, float | None] = {
+            "temperature": None,
+            "humidity": None,
+            "pm25": None,
+        }
+        try:
+            tmp_data = await self._call_with_auth_retry(
+                self._api_client.get_outdoor_temperature, location_id
+            )
+            if isinstance(tmp_data, dict):
+                result["temperature"] = _to_float(tmp_data.get("temp"))
+                result["humidity"] = _to_float(tmp_data.get("humidity"))
+        except VaillantError as err:
+            _LOGGER.debug("Failed to fetch cloud outdoor temperature: %s", err)
+
+        try:
+            air_data = await self._call_with_auth_retry(
+                self._api_client.get_outdoor_air_quality, location_id
+            )
+            if isinstance(air_data, dict):
+                raw_pm25 = air_data.get("pm2p5")
+                if raw_pm25 is None:
+                    raw_pm25 = air_data.get("pm25")
+                result["pm25"] = _to_float(raw_pm25)
+            else:
+                result["pm25"] = _to_float(air_data)
+        except VaillantError as err:
+            _LOGGER.debug("Failed to fetch cloud outdoor air quality: %s", err)
+
+        return self._set_cached("outdoor_weather", result)
+
+    async def async_update_device_alias(self, alias: str) -> None:
+        """Update the user-visible device alias in the Vaillant cloud."""
+        if self._device is None or not self._device.product_key or not self._device.mac:
+            raise HomeAssistantError("Device metadata is unavailable for alias update")
+        await self._call_with_auth_retry(
+            self._api_client.update_device_alias,
+            self._device.product_key,
+            self._device.mac,
+            alias,
+        )
+        self._device.dev_alias = alias
+
+
+def _to_float(value: Any) -> float | None:
+    """Convert a numeric cloud field to float, ignoring booleans and invalid values."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 class ShouldUpdateConfigEntry(HomeAssistantError):

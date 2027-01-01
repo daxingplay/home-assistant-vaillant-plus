@@ -46,6 +46,39 @@
             "ch_work_time": {
                 "name": "采暖运行时长"
             },
+            "cloud_gas_daily_ch": {
+                "name": "采暖今日燃气消耗（m³）"
+            },
+            "cloud_gas_daily_dhw": {
+                "name": "热水今日燃气消耗（m³）"
+            },
+            "cloud_gas_daily_total": {
+                "name": "今日燃气总消耗（m³）"
+            },
+            "cloud_gas_monthly_ch": {
+                "name": "采暖本月燃气消耗（m³）"
+            },
+            "cloud_gas_monthly_dhw": {
+                "name": "热水本月燃气消耗（m³）"
+            },
+            "cloud_gas_monthly_total": {
+                "name": "本月燃气总消耗（m³）"
+            },
+            "cloud_next_schedule": {
+                "name": "下次定时执行时间"
+            },
+            "cloud_outdoor_humidity": {
+                "name": "云端室外湿度"
+            },
+            "cloud_outdoor_pm25": {
+                "name": "云端室外 PM2.5"
+            },
+            "cloud_outdoor_temperature": {
+                "name": "云端室外温度"
+            },
+            "cloud_unread_messages": {
+                "name": "未读消息数"
+            },
             "current_dhw_setpoint": {
                 "name": "生活热水当前设置温度"
             },
@@ -379,6 +412,9 @@
         "button": {
             "circulation_request": {
                 "name": "单次热水循环"
+            },
+            "ebus_check": {
+                "name": "eBUS 通信检测"
             },
             "ngb_zcw_one_shot": {
                 "name": "单次零冷水预热"

@@ -172,6 +172,7 @@ async def test_elocirc_creates_no_climate_or_water_heater_and_exposes_controls(
         "T2_Get",
         "T3_Get",
         "Pump_Rev_PWM",
+        "cloud_unread_messages",
     }
     assert {b.entity_description.key for b in bin_sensors} == {
         "Pump_Switch",
