@@ -1,6 +1,14 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.6.0 (2026-12-31)
+* **Weekly schedule (`AUTO`) mode on familyCONNECT gateways (#84, #87).** `VaillantGatewayClimate` now exposes `HVACMode.AUTO` whenever a central heating schedule exists in the Vaillant app (or is currently running):
+  * Reports `HVACMode.AUTO` while `Mode_Setting_CH == "timingbycloud"` (including during scheduled off periods, while `hvac_action` continues to reflect active heating/idle state).
+  * Switching to `AUTO` resumes the cloud heating schedule via `/app/job/updateStatus` (`status: "Active"`, `execute: true`) with automatic token-refresh retry and invalidates the cached `next_schedule` state.
+  * Switching from `AUTO` to `OFF` sends `Heating_Enable: False` together with `Mode_Setting_CH: "Cruising"` (and clears `ngb:CH_hyper_mode` if boost/away is active) so the cloud suspends the schedule cleanly; `climate.turn_on` leaves an active `AUTO` schedule untouched.
+  * Automatically hides `AUTO` when the cloud confirms no central heating schedule exists for the gateway.
+* **Test suite coverage improvements (#110).** Expanded integration test coverage across climate, client, services, diagnostics, sensors, switches, updates, and fault handling.
+
 ## v2.5.1 (2026-12-31)
 * **OTA firmware polling preserves state on failed or empty polls (#104, #108).** Tracked per-endpoint OTA payload success so transient errors or empty `{}` cloud responses no longer reset `latest_version`, `in_progress`, or release notes until confirmed completion (`status: 0` / updated installed version).
 * **Weather compensation switch deduplication on split-frame updates (#105, #108).** When `ngb:CH_weather_compensation` arrives in a later frame after legacy `Weather_compensation` was already discovered (including while queued before registration), the legacy switch is marked unavailable, rejects writes, and cleans itself up from the platform and entity registry.
