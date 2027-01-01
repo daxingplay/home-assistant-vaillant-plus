@@ -46,6 +46,39 @@
       "ch_work_time": {
         "name": "Central heating work time"
       },
+      "cloud_gas_daily_ch": {
+        "name": "Central heating gas consumption today (m³)"
+      },
+      "cloud_gas_daily_dhw": {
+        "name": "Domestic hot water gas consumption today (m³)"
+      },
+      "cloud_gas_daily_total": {
+        "name": "Gas consumption today (m³)"
+      },
+      "cloud_gas_monthly_ch": {
+        "name": "Central heating gas consumption this month (m³)"
+      },
+      "cloud_gas_monthly_dhw": {
+        "name": "Domestic hot water gas consumption this month (m³)"
+      },
+      "cloud_gas_monthly_total": {
+        "name": "Gas consumption this month (m³)"
+      },
+      "cloud_next_schedule": {
+        "name": "Next scheduled execution"
+      },
+      "cloud_outdoor_humidity": {
+        "name": "Cloud outdoor humidity"
+      },
+      "cloud_outdoor_pm25": {
+        "name": "Cloud outdoor PM2.5"
+      },
+      "cloud_outdoor_temperature": {
+        "name": "Cloud outdoor temperature"
+      },
+      "cloud_unread_messages": {
+        "name": "Unread messages"
+      },
       "current_dhw_setpoint": {
         "name": "Current domestic hot water setpoint"
       },
@@ -379,6 +412,9 @@
     "button": {
       "circulation_request": {
         "name": "One-shot hot water circulation"
+      },
+      "ebus_check": {
+        "name": "eBUS diagnostic check"
       },
       "ngb_zcw_one_shot": {
         "name": "Zero-cold-water preheat"

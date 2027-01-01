@@ -7,11 +7,15 @@ from typing import Any
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from vaillant_plus_cn_api import VaillantError
 
 from .client import VaillantClient
 from .const import API_CLIENT, CONF_DID, DOMAIN
+from .device import VaillantDeviceType, resolve_device_type
 from .discovery import async_register_discovery
 from .entity import VaillantEntity
 
@@ -24,6 +28,8 @@ class VaillantButtonEntityDescription(ButtonEntityDescription):
 
     discovery_attrs: tuple[str, ...] = ()
     press_attrs: tuple[tuple[str, Any], ...] = ()
+    device_types: tuple[VaillantDeviceType, ...] = ()
+    cloud_action: str | None = None
 
 
 BUTTON_DESCRIPTIONS: tuple[VaillantButtonEntityDescription, ...] = (
@@ -43,6 +49,15 @@ BUTTON_DESCRIPTIONS: tuple[VaillantButtonEntityDescription, ...] = (
         discovery_attrs=("Circulation_request",),
         press_attrs=(("Circulation_request", "One shot"),),
     ),
+    VaillantButtonEntityDescription(
+        key="ebus_check",
+        name="eBUS diagnostic check",
+        translation_key="ebus_check",
+        icon="mdi:stethoscope",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_types=(VaillantDeviceType.GATEWAY,),
+        cloud_action="ebus_check",
+    ),
 )
 
 
@@ -57,13 +72,23 @@ async def async_setup_entry(
 
     @callback
     def async_new_entities(device_attrs: dict[str, Any]) -> None:
+        device_type = resolve_device_type(client.device)
         new_entities: list[VaillantButtonEntity] = []
         for description in BUTTON_DESCRIPTIONS:
             if description.key in added_entities:
                 continue
-            if any(attr in device_attrs for attr in description.discovery_attrs):
-                added_entities.add(description.key)
-                new_entities.append(VaillantButtonEntity(client, description))
+            if description.device_types:
+                if device_type not in description.device_types:
+                    continue
+                if description.cloud_action == "ebus_check" and not getattr(
+                    client.device, "mac", ""
+                ):
+                    continue
+            elif not any(attr in device_attrs for attr in description.discovery_attrs):
+                continue
+
+            added_entities.add(description.key)
+            new_entities.append(VaillantButtonEntity(client, description))
 
         if new_entities:
             async_add_entities(new_entities)
@@ -94,4 +119,10 @@ class VaillantButtonEntity(VaillantEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Trigger the one-shot action on the device."""
+        if self.entity_description.cloud_action == "ebus_check":
+            try:
+                await self._client.async_check_ebus()
+            except VaillantError as err:
+                raise HomeAssistantError(f"Failed to run eBUS check: {err}") from err
+            return
         await self.send_commands(dict(self.entity_description.press_attrs))

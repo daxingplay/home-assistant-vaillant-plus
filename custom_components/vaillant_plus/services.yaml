@@ -1,0 +1,127 @@
+list_schedules:
+  name: List cloud schedules
+  description: Fetch configured cloud schedule jobs for a Vaillant device.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    job_type:
+      name: Schedule type
+      description: Schedule category to query (CH for central heating, DHW for domestic hot water).
+      required: false
+      default: CH
+      selector:
+        select:
+          options:
+            - CH
+            - DHW
+
+set_schedule_status:
+  name: Set cloud schedule status
+  description: Enable (Active) or pause (Suspend) a Vaillant cloud schedule job.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    job_id:
+      name: Job ID
+      description: Identifier of the cloud schedule job.
+      required: true
+      selector:
+        text:
+    status:
+      name: Status
+      description: Desired schedule status.
+      required: true
+      selector:
+        select:
+          options:
+            - Active
+            - Suspend
+    execute:
+      name: Execute immediately
+      description: Whether to push the schedule change to the device immediately.
+      required: false
+      default: true
+      selector:
+        boolean:
+
+add_schedule:
+  name: Add cloud schedule
+  description: Create a new Vaillant cloud schedule job.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    job:
+      name: Job payload
+      description: Cloud schedule definition object.
+      required: true
+      selector:
+        object:
+
+update_schedule:
+  name: Update cloud schedule
+  description: Update an existing Vaillant cloud schedule job.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    job:
+      name: Job payload
+      description: Updated cloud schedule definition object.
+      required: true
+      selector:
+        object:
+
+delete_schedule:
+  name: Delete cloud schedule
+  description: Delete a Vaillant cloud schedule job by ID.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    job_id:
+      name: Job ID
+      description: Identifier of the cloud schedule job to delete.
+      required: true
+      selector:
+        text:
+
+set_device_alias:
+  name: Set device alias
+  description: Update the user-visible device alias stored in the Vaillant cloud.
+  fields:
+    device_id:
+      name: Device
+      description: Target Vaillant device (optional if only one device is configured).
+      required: false
+      selector:
+        device:
+          integration: vaillant_plus
+    alias:
+      name: Alias
+      description: New display name for the device in the Vaillant cloud.
+      required: true
+      selector:
+        text:

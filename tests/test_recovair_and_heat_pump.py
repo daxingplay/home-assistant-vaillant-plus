@@ -119,6 +119,7 @@ async def test_recovair_creates_fan_sensors_binary_sensors_and_switch(
         "SupplyAir_InletTemperatue",
         "ExhaustAir_OutletTemperatuer",
         "Filter_Life_Usage",
+        "cloud_unread_messages",
     }
     assert {b.entity_description.key for b in bin_sensors} == {
         "Filter_Exchange_Request",
@@ -220,6 +221,7 @@ async def test_heat_pump_creates_climate_numbers_and_sensors(hass, device_api_cl
         "M04_768",
         "M03_6405",
         "M03_6406",
+        "cloud_unread_messages",
     }
 
     with patch(

@@ -38,6 +38,7 @@ TO_REDACT = {
     "traceability_number",
     "Gateway_traceability_number",
     "location_group",
+    "location_id",
 }
 
 
