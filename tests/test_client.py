@@ -358,3 +358,62 @@ async def test_client_end_to_end_http_400_429_and_refresh_invalid_grant(hass):
     assert client._token.access_token == "at2"
     assert fake_session.request.call_count == 6
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_client_connect_start_and_close_error_branches(hass):
+    """Cover _connect missing device / old ws close, start() retry branches, and close() ws error."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from vaillant_plus_cn_api import InvalidAuthError, RequestError
+    from custom_components.vaillant_plus.client import ShouldUpdateConfigEntry
+
+    client = VaillantClient(hass=hass, token=Token("a1", "u1", "p1"), device_id="did-1")
+
+    # _connect raises ShouldUpdateConfigEntry when device is absent.
+    client._api_client.get_device_list = AsyncMock(return_value=[])
+    with pytest.raises(ShouldUpdateConfigEntry):
+        await client._connect()
+
+    # _connect closes an existing websocket client even if close() raises.
+    fake_device = MagicMock(id="did-1", mac="mac1", product_key="pk1")
+    client._api_client.get_device_list = AsyncMock(return_value=[fake_device])
+    old_ws = MagicMock()
+    old_ws.close = AsyncMock(side_effect=RuntimeError("ws close failed"))
+    client._websocket_client = old_ws
+
+    new_ws = MagicMock()
+    new_ws.connect = AsyncMock()
+    new_ws.on_subscribe = MagicMock()
+    new_ws.on_update = MagicMock()
+    with patch(
+        "custom_components.vaillant_plus.client.VaillantWebsocketClient",
+        return_value=new_ws,
+    ):
+        await client._connect()
+    old_ws.close.assert_awaited_once()
+    new_ws.connect.assert_awaited_once()
+
+    # start() handles InvalidAuthError (both token-refresh failure & success), generic error, and ShouldUpdateConfigEntry break.
+    attempts = [
+        InvalidAuthError(),
+        RuntimeError("transient error"),
+        ShouldUpdateConfigEntry(),
+    ]
+    client._connect = AsyncMock(side_effect=attempts)
+    client._get_token = AsyncMock(side_effect=RequestError("login failed"))
+
+    async def fast_sleep(_delay):
+        return None
+
+    with patch("custom_components.vaillant_plus.client.asyncio.sleep", side_effect=fast_sleep):
+        await client.start()
+
+    assert client._connect.await_count == 3
+    client._get_token.assert_awaited_once()
+
+    # close() logs and swallows errors from websocket close().
+    bad_ws = MagicMock()
+    bad_ws.close = AsyncMock(side_effect=RuntimeError("close error"))
+    client._websocket_client = bad_ws
+    await client.close()
+    bad_ws.close.assert_awaited_once()

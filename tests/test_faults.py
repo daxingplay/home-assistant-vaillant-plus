@@ -130,3 +130,35 @@ async def test_fault_code_fetch_failure_is_non_fatal(hass, device_api_client):
         side_effect=RequestError("offline")
     )
     assert await device_api_client.async_ensure_fault_codes() == {}
+
+
+async def test_fault_code_helpers_edge_cases(hass, device_api_client):
+    """Cover None/empty/zero codes, dict-of-lists indexing, unknown lookup, and cache hit."""
+    from custom_components.vaillant_plus.faults import (
+        _normalize_code_keys,
+        index_fault_codes,
+        lookup_fault_info,
+    )
+
+    assert _normalize_code_keys(None) == []
+    assert _normalize_code_keys("   ") == []
+    assert _normalize_code_keys("0") == []
+
+    table = index_fault_codes(
+        {
+            "boiler": [
+                {"faultCode": "F.28", "faultName": "Ignition failure"},
+            ]
+        }
+    )
+    assert lookup_fault_info("F.28", table)["description"] == "Ignition failure"
+    assert lookup_fault_info("F.99", table) is None
+
+    # Cache hit on async_ensure_fault_codes returns cached dict without API call.
+    device_api_client._api_client.get_all_fault_codes = AsyncMock(
+        return_value=[{"faultCode": "F.28", "faultName": "Ignition failure"}]
+    )
+    first = await device_api_client.async_ensure_fault_codes()
+    second = await device_api_client.async_ensure_fault_codes()
+    assert first == second
+    device_api_client._api_client.get_all_fault_codes.assert_awaited_once()

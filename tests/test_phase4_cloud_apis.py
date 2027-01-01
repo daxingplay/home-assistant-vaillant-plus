@@ -488,3 +488,203 @@ async def test_schedule_add_and_update_validate_target_device_mac(
         )
     device_api_client._api_client.add_job.assert_not_awaited()
     device_api_client._api_client.update_job.assert_not_awaited()
+
+
+async def test_services_resolution_and_error_handling(hass, device_api_client):
+    """Cover _resolve_client lookup modes and VaillantError wrapping across all services."""
+    from custom_components.vaillant_plus.services import _resolve_client
+
+    await async_register_services(hass)
+
+    # No clients loaded yet.
+    with pytest.raises(HomeAssistantError, match="No Vaillant Plus devices"):
+        _resolve_client(hass, None)
+
+    entry = await _init_entry(hass, device_api_client, entry_id="entry-1", did="did-1")
+    device_api_client._device.id = "did-1"
+
+    # Lookup by entry_id and by Vaillant did.
+    assert _resolve_client(hass, "entry-1") is device_api_client
+    assert _resolve_client(hass, "did-1") is device_api_client
+
+    # Lookup via device registry entry with non-domain identifier + config_entries fallback.
+    device_registry = dr.async_get(hass)
+    ha_dev_fallback = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={("other_domain", "xyz")},
+        name="Other Identifier Device",
+    )
+    assert _resolve_client(hass, ha_dev_fallback.id) is device_api_client
+
+    # Unknown device_id raises HomeAssistantError.
+    with pytest.raises(HomeAssistantError, match="not found"):
+        _resolve_client(hass, "missing-device")
+
+    # Multiple clients without device_id raises HomeAssistantError.
+    hass.data[DOMAIN][API_CLIENT]["entry-2"] = device_api_client
+    with pytest.raises(HomeAssistantError, match="Multiple Vaillant Plus devices"):
+        _resolve_client(hass, None)
+    hass.data[DOMAIN][API_CLIENT].pop("entry-2")
+
+    # VaillantError on every service is wrapped into HomeAssistantError.
+    err = RequestError("cloud unavailable")
+    device_api_client._api_client.get_job_list = AsyncMock(side_effect=err)
+    device_api_client._api_client.update_job_status = AsyncMock(side_effect=err)
+    device_api_client._api_client.add_job = AsyncMock(side_effect=err)
+    device_api_client._api_client.update_job = AsyncMock(side_effect=err)
+    device_api_client._api_client.delete_job = AsyncMock(side_effect=err)
+    device_api_client._api_client.update_device_alias = AsyncMock(side_effect=err)
+
+    with pytest.raises(HomeAssistantError, match="Failed to list schedules"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_LIST_SCHEDULES, {}, blocking=True, return_response=True
+        )
+    with pytest.raises(HomeAssistantError, match="Failed to update schedule status"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_SCHEDULE_STATUS,
+            {"job_id": 1, "status": "Active"},
+            blocking=True,
+        )
+    with pytest.raises(HomeAssistantError, match="Failed to add schedule"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_ADD_SCHEDULE, {"job": {"type": "CH"}}, blocking=True
+        )
+    with pytest.raises(HomeAssistantError, match="Failed to update schedule"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_UPDATE_SCHEDULE, {"job": {"id": 1}}, blocking=True
+        )
+    with pytest.raises(HomeAssistantError, match="Failed to delete schedule"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_DELETE_SCHEDULE, {"job_id": 1}, blocking=True
+        )
+    with pytest.raises(HomeAssistantError, match="Failed to update device alias"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_SET_DEVICE_ALIAS, {"alias": "Boiler"}, blocking=True
+        )
+
+
+async def test_cloud_sensors_error_and_edge_payload_branches(hass, device_api_client):
+    """Cover cloud sensor error paths, empty/string payloads, cache expiry, and metadata guards."""
+    from custom_components.vaillant_plus.sensor import _parse_float as sensor_to_float
+    from custom_components.vaillant_plus.client import _to_float as client_to_float
+
+    assert sensor_to_float(None) is None
+    assert sensor_to_float(True) is None
+    assert sensor_to_float("not-a-number") is None
+    assert client_to_float(None) is None
+    assert client_to_float(False) is None
+    assert client_to_float("bad") is None
+
+    device_api_client._device.platform = 1
+    device_api_client._device.product_verbose_name = "WiFiGateway"
+    device_api_client._device.capability = ["emf"]
+    device_api_client._device.location_id = "101020100"
+
+    entry = await _init_entry(hass, device_api_client)
+    sensors = []
+    await async_setup_sensor(hass, entry, sensors.extend)
+    await _connect(hass, device_api_client, {"Heating_Enable": 1})
+
+    gas_sensor = next(s for s in sensors if isinstance(s, VaillantGasStatisticsSensor))
+    next_sched = next(s for s in sensors if isinstance(s, VaillantNextScheduleSensor))
+    unread = next(s for s in sensors if isinstance(s, VaillantUnreadMessagesSensor))
+    weather = next(s for s in sensors if isinstance(s, VaillantOutdoorWeatherSensor))
+
+    # Cloud errors are handled gracefully without raising.
+    device_api_client._api_client.get_gas_consumption_statistics = AsyncMock(
+        side_effect=RequestError("err")
+    )
+    await gas_sensor.async_update()
+    assert gas_sensor.native_value is None
+
+    device_api_client._api_client.get_gas_consumption_statistics = AsyncMock(
+        return_value={}
+    )
+    await gas_sensor.async_update()
+    assert gas_sensor.native_value is None
+
+    device_api_client._api_client.get_next_job_execute_time = AsyncMock(
+        side_effect=RequestError("err")
+    )
+    await next_sched.async_update()
+    assert next_sched.native_value is None
+
+    # String payload and empty/None payload on next schedule sensor.
+    device_api_client._api_client.get_next_job_execute_time = AsyncMock(
+        return_value="  2026-12-31 20:00  "
+    )
+    await next_sched.async_update()
+    assert next_sched.native_value == "2026-12-31 20:00"
+    assert next_sched.extra_state_attributes is None
+
+    # Cache hit on next schedule.
+    await next_sched.async_update()
+    assert device_api_client._api_client.get_next_job_execute_time.await_count == 1
+
+    device_api_client.clear_cloud_cache()  # full clear without prefix
+    device_api_client._api_client.get_next_job_execute_time = AsyncMock(return_value=None)
+    await next_sched.async_update()
+    assert next_sched.native_value is None
+
+    # Unread messages: top-level error, then list error with count > 0, then cache hit.
+    device_api_client._api_client.get_unread_message_count = AsyncMock(
+        side_effect=RequestError("err")
+    )
+    await unread.async_update()
+
+    device_api_client._api_client.get_unread_message_count = AsyncMock(return_value=2)
+    device_api_client._api_client.get_message_list = AsyncMock(
+        side_effect=RequestError("list err")
+    )
+    await unread.async_update()
+    assert unread.native_value == 2
+    assert unread.extra_state_attributes is None
+    # Cache hit on unread messages.
+    await unread.async_update()
+    assert device_api_client._api_client.get_unread_message_count.await_count == 1
+
+    # Outdoor weather: dict air_data with pm25 fallback, then both endpoints failing, then sensor-level error.
+    device_api_client.clear_cloud_cache()
+    device_api_client._api_client.get_outdoor_temperature = AsyncMock(
+        return_value={"temp": "10", "humidity": "50"}
+    )
+    device_api_client._api_client.get_outdoor_air_quality = AsyncMock(
+        return_value={"pm25": "35"}
+    )
+    res = await device_api_client.async_get_outdoor_weather()
+    assert res == {"temperature": 10.0, "humidity": 50.0, "pm25": 35.0}
+
+    # Expired cache entry (ttl=0) refetches, and partial endpoint errors degrade gracefully.
+    device_api_client._api_client.get_outdoor_temperature = AsyncMock(
+        side_effect=RequestError("tmp err")
+    )
+    device_api_client._api_client.get_outdoor_air_quality = AsyncMock(
+        side_effect=RequestError("air err")
+    )
+    res2 = await device_api_client.async_get_outdoor_weather(cache_ttl=0.0)
+    assert res2 == {"temperature": None, "humidity": None, "pm25": None}
+
+    orig_weather = device_api_client.async_get_outdoor_weather
+    device_api_client.async_get_outdoor_weather = AsyncMock(
+        side_effect=RequestError("weather err")
+    )
+    await weather.async_update()
+    device_api_client.async_get_outdoor_weather = orig_weather
+
+    # Non-string job MAC is rejected.
+    with pytest.raises(HomeAssistantError, match="does not match"):
+        await device_api_client.async_add_job({"type": "CH", "mac": 12345})
+
+    # Missing device / metadata guards on VaillantClient cloud helpers.
+    device_api_client._device = None
+    assert await device_api_client.async_get_gas_statistics() == {}
+    assert await device_api_client.async_get_job_list() == []
+    assert await device_api_client.async_get_next_job_execute_time() is None
+    with pytest.raises(HomeAssistantError, match="not connected"):
+        await device_api_client.async_add_job({"type": "CH"})
+    with pytest.raises(HomeAssistantError, match="eBUS"):
+        await device_api_client.async_check_ebus()
+    with pytest.raises(HomeAssistantError, match="alias"):
+        await device_api_client.async_update_device_alias("Boiler")
+    assert await device_api_client.async_get_outdoor_weather() == {}
