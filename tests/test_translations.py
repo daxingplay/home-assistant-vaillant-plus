@@ -40,6 +40,7 @@ DOMAINS = {
     "sensor": ("sensor", "SENSOR_DESCRIPTIONS"),
     "binary_sensor": ("binary_sensor", "BINARY_SENSOR_DESCRIPTIONS"),
     "button": ("button", "BUTTON_DESCRIPTIONS"),
+    "fan": ("fan", "FAN_DESCRIPTIONS"),
     "number": ("number", "NUMBER_DESCRIPTIONS"),
     "select": ("select", "SELECT_DESCRIPTIONS"),
     "switch": ("switch", "SWITCH_DESCRIPTIONS"),

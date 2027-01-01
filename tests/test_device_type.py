@@ -132,3 +132,33 @@ def test_elocirc_resolves_as_elocirc():
         product_verbose_name="eloCIRC",
     )
     assert resolve_device_type(device) is VaillantDeviceType.ELOCIRC
+
+
+def test_recovair_resolves_from_product_key_and_sub_product_keys():
+    """recoVAIR resolves from its standalone productKey and gateway subProductKeys."""
+    assert (
+        resolve_device_type(
+            _device(product_key="95ed77cec87d4145bad5fa17c7079e92")
+        )
+        is VaillantDeviceType.RECOVAIR
+    )
+    for sub_pk in (
+        "rfNwSDhHC1vzCWGMVkQM4kM10l5Lv2Fw",
+        "WkGTr4duBCd7jivu59gOUFdFsQXO6jmy",
+    ):
+        device = _device(
+            platform=1,
+            product_verbose_name="WiFiGateway",
+            sub_product_key=sub_pk,
+        )
+        assert resolve_device_type(device) is VaillantDeviceType.RECOVAIR
+
+
+def test_heat_pump_resolves_as_heat_pump_over_gateway():
+    """Heat pump subProductKey wins over WiFiGateway / platform=1."""
+    device = _device(
+        platform=1,
+        product_verbose_name="WiFiGateway",
+        sub_product_key="7dcc4b2c43369c9f7066248a7edc60e1",
+    )
+    assert resolve_device_type(device) is VaillantDeviceType.HEAT_PUMP

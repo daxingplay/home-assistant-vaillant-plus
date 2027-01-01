@@ -37,6 +37,8 @@ INDOOR_TEMPERATURE = "indoor_temperature"
 ROOM_TEMP_SETPOINT_ECO = "Room_Temperature_Setpoint_ECO"
 NGB_CH_RAPID_SETPOINT = "ngb:CH_rapid_setpoint"
 NGB_CH_LEAVING_HOME_SETPOINT = "ngb:CH_leaving_home_setpoint"
+HEAT_PUMP_COOL_SETPOINT = "M03_6401"
+HEAT_PUMP_HEAT_SETPOINT = "M03_6402"
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,7 @@ class VaillantNumberEntityDescription(NumberEntityDescription):
     require_ebus: bool = False
     min_attr: str | None = None
     max_attr: str | None = None
+    integer_payload: bool = False
 
 
 NUMBER_DESCRIPTIONS: tuple[VaillantNumberEntityDescription, ...] = (
@@ -103,6 +106,32 @@ NUMBER_DESCRIPTIONS: tuple[VaillantNumberEntityDescription, ...] = (
         device_type=VaillantDeviceType.GATEWAY,
         min_attr="Lower_Limitation_of_CH_Setpoint",
         max_attr="Upper_Limitation_of_CH_Setpoint",
+    ),
+    VaillantNumberEntityDescription(
+        key=HEAT_PUMP_COOL_SETPOINT,
+        name="Cooling setpoint",
+        translation_key="heat_pump_cool_setpoint",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=7.0,
+        native_max_value=25.0,
+        native_step=1.0,
+        entity_category=EntityCategory.CONFIG,
+        device_type=VaillantDeviceType.HEAT_PUMP,
+        integer_payload=True,
+    ),
+    VaillantNumberEntityDescription(
+        key=HEAT_PUMP_HEAT_SETPOINT,
+        name="Heating setpoint",
+        translation_key="heat_pump_heat_setpoint",
+        device_class=NumberDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        native_min_value=25.0,
+        native_max_value=55.0,
+        native_step=1.0,
+        entity_category=EntityCategory.CONFIG,
+        device_type=VaillantDeviceType.HEAT_PUMP,
+        integer_payload=True,
     ),
 )
 
@@ -194,4 +223,7 @@ class VaillantNumberEntity(VaillantEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Write the new value to the device."""
-        await self.send_command(self.entity_description.key, value)
+        payload: int | float = (
+            int(round(value)) if self.entity_description.integer_payload else value
+        )
+        await self.send_command(self.entity_description.key, payload)

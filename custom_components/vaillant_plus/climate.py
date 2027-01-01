@@ -62,6 +62,15 @@ BURN_STATUS_HEATING = 4
 FLOW_MIN_TEMPERATURE = 30.0
 FLOW_MAX_TEMPERATURE = 75.0
 
+HEAT_PUMP_HVAC_MODES = [HVACMode.HEAT, HVACMode.COOL, HVACMode.AUTO, HVACMode.OFF]
+HEAT_PUMP_MODE_COOL = 1
+HEAT_PUMP_MODE_HEAT = 2
+HEAT_PUMP_MODE_AUTO = 3
+HEAT_PUMP_COOL_MIN_TEMP = 7.0
+HEAT_PUMP_COOL_MAX_TEMP = 25.0
+HEAT_PUMP_HEAT_MIN_TEMP = 25.0
+HEAT_PUMP_HEAT_MAX_TEMP = 55.0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_devices: AddEntitiesCallback
@@ -468,7 +477,133 @@ class VaillantGatewayClimate(VaillantClimate):
         return FLOW_MAX_TEMPERATURE if value is None else value
 
 
+class VaillantHeatPumpClimate(VaillantClimate):
+    """Vaillant Heat Pump (`subpk_hb`) climate entity controlled via Modbus registers."""
+
+    _attr_translation_key = "heat_pump"
+    _setpoint_attr = "M03_6402"
+    _heating_enable_attrs = ("M04_768",)
+    _discovery_attrs = ()
+    _temperature_attrs = ("Flow_temperature", "return_temperature")
+    _attr_target_temperature_step = 1.0
+
+    def _is_powered_on(self) -> bool | None:
+        """Decode the M04_768 hex status bitmask ('0000' means off)."""
+        raw = self.get_device_attr("M04_768")
+        if raw is None:
+            return None
+        try:
+            return int(str(raw), 16) != 0
+        except (TypeError, ValueError):
+            return None
+
+    def _mode_code(self) -> int | None:
+        """Return the active heat pump operating mode register M03_6400."""
+        raw = self.get_device_attr("M03_6400")
+        if raw is None:
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Return supported heat pump HVAC modes."""
+        return HEAT_PUMP_HVAC_MODES
+
+    @property
+    def hvac_mode(self) -> HVACMode | None:
+        """Return current heat pump HVAC mode."""
+        powered = self._is_powered_on()
+        if powered is False:
+            return HVACMode.OFF
+        mode = self._mode_code()
+        if powered is None and mode is None:
+            return None
+        if mode == HEAT_PUMP_MODE_COOL:
+            return HVACMode.COOL
+        if mode == HEAT_PUMP_MODE_AUTO:
+            return HVACMode.AUTO
+        return HVACMode.HEAT
+
+    @property
+    def hvac_action(self) -> HVACAction:
+        """Return current heat pump action."""
+        mode = self.hvac_mode
+        if mode in (None, HVACMode.OFF):
+            return HVACAction.OFF
+        if mode == HVACMode.COOL:
+            return HVACAction.COOLING
+        return HVACAction.HEATING
+
+    @property
+    def native_target_temperature(self) -> float | None:
+        """Return cooling setpoint (M03_6401) in COOL mode, else heating (M03_6402)."""
+        attr = (
+            "M03_6401"
+            if self._mode_code() == HEAT_PUMP_MODE_COOL
+            else "M03_6402"
+        )
+        return valid_temperature(self.get_device_attr(attr))
+
+    if not _HAS_NATIVE_TEMPERATURE:
+        target_temperature = native_target_temperature
+
+    @property
+    def min_temp(self) -> float:
+        """Return minimum target temperature for the current mode."""
+        if self._mode_code() == HEAT_PUMP_MODE_COOL:
+            return HEAT_PUMP_COOL_MIN_TEMP
+        return HEAT_PUMP_HEAT_MIN_TEMP
+
+    @property
+    def max_temp(self) -> float:
+        """Return maximum target temperature for the current mode."""
+        if self._mode_code() == HEAT_PUMP_MODE_COOL:
+            return HEAT_PUMP_COOL_MAX_TEMP
+        return HEAT_PUMP_HEAT_MAX_TEMP
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Switch heat pump power and operating mode via Modbus registers."""
+        if hvac_mode == HVACMode.OFF:
+            await self.send_commands({"M05_1": "FF00"})
+            self.set_optimistic_value("M04_768", "0000")
+            return
+
+        mode_map = {
+            HVACMode.COOL: HEAT_PUMP_MODE_COOL,
+            HVACMode.HEAT: HEAT_PUMP_MODE_HEAT,
+            HVACMode.AUTO: HEAT_PUMP_MODE_AUTO,
+        }
+        mode_code = mode_map.get(hvac_mode)
+        if mode_code is None:
+            return
+
+        attrs: dict[str, Any] = {"M03_6400": mode_code}
+        turned_on = False
+        if self._is_powered_on() is not True:
+            attrs["M05_0"] = "FF00"
+            turned_on = True
+        await self.send_commands(attrs)
+        if turned_on:
+            self.set_optimistic_value("M04_768", "0001")
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Write cooling (M03_6401) or heating (M03_6402) setpoint temperature."""
+        new_temperature = kwargs.get(ATTR_TEMPERATURE)
+        if new_temperature is None:
+            return
+        attr = (
+            "M03_6401"
+            if self._mode_code() == HEAT_PUMP_MODE_COOL
+            else "M03_6402"
+        )
+        await self.send_command(attr, int(round(float(new_temperature))))
+
+
 _ENTITY_CLASSES = {
     VaillantDeviceType.VSMART: VaillantVSmartClimate,
     VaillantDeviceType.GATEWAY: VaillantGatewayClimate,
+    VaillantDeviceType.HEAT_PUMP: VaillantHeatPumpClimate,
 }
