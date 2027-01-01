@@ -1,6 +1,13 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.5.1 (2026-12-31)
+* **OTA firmware polling preserves state on failed or empty polls (#104, #108).** Tracked per-endpoint OTA payload success so transient errors or empty `{}` cloud responses no longer reset `latest_version`, `in_progress`, or release notes until confirmed completion (`status: 0` / updated installed version).
+* **Weather compensation switch deduplication on split-frame updates (#105, #108).** When `ngb:CH_weather_compensation` arrives in a later frame after legacy `Weather_compensation` was already discovered (including while queued before registration), the legacy switch is marked unavailable, rejects writes, and cleans itself up from the platform and entity registry.
+* **Recent message unread flags preserved (#106, #108).** `async_get_unread_messages_info()` now falls back from `readFlag` to `isRead` only when `readFlag is None`, preserving explicit `False` / `0` unread values.
+* **Schedule target MAC validation (#107, #108).** `add_schedule` and `update_schedule` now require a usable selected device MAC, fill it when omitted or blank, and reject conflicting MACs before sending or invalidating the `next_schedule` cache.
+* **Requires `vaillant-plus-cn-api` 2.6.1**, which distinguishes confirmed auth failures (including `401`, `424`, token-expiry codes, and `invalid_grant` during token refresh) from HTTP `400` validation and `429` rate-limit errors (preserving `Retry-After`) and closes internally created `aiohttp` sessions cleanly.
+
 ## v2.5.0 (2026-12-31)
 * **Official `m³` gas consumption statistics sensors (#102).** Added 6 Energy Dashboard-ready `GAS` (`m³`, `total_increasing`) sensors for daily and monthly total, central heating, and domestic hot water consumption on gas-capable boilers and gateways (`cloud_gas_daily_total`, `cloud_gas_daily_ch`, `cloud_gas_daily_dhw`, `cloud_gas_monthly_total`, `cloud_gas_monthly_ch`, `cloud_gas_monthly_dhw`), backed by a shared per-client cache.
 * **Cloud schedule sensor & management services (#102).** Added a diagnostic `Next scheduled execution` (`cloud_next_schedule`) sensor plus 5 Home Assistant services (`vaillant_plus.list_schedules`, `set_schedule_status`, `add_schedule`, `update_schedule`, `delete_schedule`) to inspect and manage cloud schedules.

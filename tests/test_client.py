@@ -266,3 +266,95 @@ async def test_client_request_error_400_and_429_do_not_trigger_auth_retry(
     assert device_api_client._api_client.control_device.await_count == 1
     device_api_client._api_client.refresh_token.assert_not_awaited()
     device_api_client._api_client.login.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_client_end_to_end_http_400_429_and_refresh_invalid_grant(hass):
+    """Verify VaillantClient end-to-end with real VaillantApiClient 2.6.1 HTTP error handling."""
+    import json
+    from unittest.mock import MagicMock
+    from aiohttp import ClientResponseError, RequestInfo
+    from yarl import URL
+    from vaillant_plus_cn_api import RequestError, VaillantApiClient
+
+    class _FakeResp:
+        def __init__(self, status: int, body: str, headers: dict[str, str] | None = None):
+            self.status = status
+            self._body = body
+            self.headers = headers or {}
+            self.reason = "ERR" if status >= 400 else "OK"
+            self.request_info = RequestInfo(
+                URL("https://vicapi.vaillant.com.cn/test"), "POST", {}
+            )
+            self.history = ()
+
+        async def text(self) -> str:
+            return self._body
+
+        async def json(self, content_type=None):
+            return json.loads(self._body)
+
+        def raise_for_status(self) -> None:
+            raise ClientResponseError(
+                self.request_info,
+                self.history,
+                status=self.status,
+                message=self.reason,
+                headers=self.headers,
+            )
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+    responses: list[_FakeResp] = []
+    fake_session = MagicMock()
+    fake_session.closed = False
+    fake_session.request = MagicMock(side_effect=lambda *a, **kw: responses.pop(0))
+
+    token = Token("a1", "u1", "p1", access_token="at1", uid="uid1", refresh_token="rt1")
+    client = VaillantClient(hass=hass, token=token, device_id="1")
+    client._api_client = VaillantApiClient(session=fake_session)
+    client._api_client.update_token(token)
+
+    # 1. HTTP 429 rate-limit surfaces as RequestError with retry_after, zero auth retries.
+    responses.append(_FakeResp(429, "slow down", {"Retry-After": "30"}))
+    with pytest.raises(RequestError) as exc_429:
+        await client.async_get_unread_messages_info()
+    assert exc_429.value.status == 429
+    assert exc_429.value.retry_after == 30.0
+    assert fake_session.request.call_count == 1
+
+    # 2. HTTP 400 validation error surfaces as RequestError, zero auth retries.
+    responses.append(_FakeResp(400, json.dumps({"code": [], "msg": "bad param"})))
+    with pytest.raises(RequestError) as exc_400:
+        await client.control_device({"Heating_Enable": 1})
+    assert exc_400.value.status == 400
+    assert fake_session.request.call_count == 2
+
+    # 3. HTTP 424 triggers refresh_token; HTTP 400 invalid_grant falls back to password login and retries.
+    responses.extend(
+        [
+            _FakeResp(424, json.dumps({"code": 9006, "msg": "token 过期"})),
+            _FakeResp(400, json.dumps({"error": "invalid_grant"})),
+            _FakeResp(
+                200,
+                json.dumps(
+                    {
+                        "code": 200,
+                        "access_token": "at2",
+                        "user_id": "uid1",
+                        "refresh_token": "rt2",
+                    }
+                ),
+            ),
+            _FakeResp(200, json.dumps({"code": 200, "data": 0})),
+        ]
+    )
+    info = await client.async_get_unread_messages_info()
+    assert info == {"count": 0, "messages": []}
+    assert client._token.access_token == "at2"
+    assert fake_session.request.call_count == 6
+    await client.close()
