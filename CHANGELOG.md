@@ -1,6 +1,13 @@
 # Changelog
 
 <!--next-version-placeholder-->
+## v2.4.0 (2026-12-31)
+* **Gas Water Heater (`GWH-gateway` & `turboMAG`) support (#99).** Added `VaillantDeviceType.GWH` and `VaillantGasWaterHeater` with power and target temperature control (`GWH:GWH_enable` / `GWH:GWH_setpoint` on gateway-fronted units, `DHW_switch` / `DHW_setpoint` on standalone `turboMAG` units), plus zero-cold-water and appliance diagnostic sensors (`GWH:GWH_mode`, `GWH:ZCW_status`, `GWH_pump_work_mode`, `Appliance_State`, `GWH:ZCW_enable`, `Circulation_demand`, `Circulation_setpoint_accomplish`).
+* **`eloCIRC` hot water circulation pump support (#99).** Added `VaillantDeviceType.ELOCIRC` with preheat switch (`Pump_mode`), circulation speed and tank/return temperature level selects (`Pump_Speed_Set`, `T2_Set`, `T3_Set`), tank/return pipe temperature and PWM sensors (`T2_Get`, `T3_Get`, `Pump_Rev_PWM`), and pump/heating status binary sensors (`Pump_Switch`, `HT_effective_flag`, `Temp_Accomplish`, `Pump_not_reach`).
+* **`recoVAIR` fresh-air ventilation support (#100).** Added `VaillantDeviceType.RECOVAIR` and the `fan` platform (`VaillantVentilationFan`) with power, 3-level fan speed percentage, and 7 operating presets (`auto`, `manual`, `party`, `sleep`, `ventilation`, `recirculation`, `antibacterial`), ventilation schedule switch (`Time_Window_Enable`), 12 air-quality/temperature/humidity/filter sensors (PM2.5, CO2, VOC, indoor/outdoor air temperatures, humidity, filter remaining life), and 6 filter/safety protection binary sensors.
+* **Heat Pump support (#100).** Added `VaillantDeviceType.HEAT_PUMP` and `VaillantHeatPumpClimate` supporting `OFF`, `HEAT`, `COOL`, and `AUTO` modes with mode-aware cooling (7–25 °C) and heating (25–55 °C) setpoints, direct cooling/heating setpoint `number` entities, and unit status / power mode / silence mode diagnostic sensors.
+* **Full English and Simplified Chinese translations** for all new entities and states.
+
 ## v2.3.0 (2026-12-31)
 * **OTA firmware `update` platform & device `sw_version` (#97).** Added a `Firmware` (`固件`) `update` entity that polls cloud OTA status every 6 hours, reports installed and latest Wi-Fi module firmware versions, exposes `DeviceInfo.sw_version` once known, shows release notes when available, and lets you trigger OTA upgrades from Home Assistant.
 * **Human-readable cloud fault code descriptions (#97).** When any `Fault_List_1..5` or `Gateway_Fault_List_1..5` sensor reports an active non-zero fault code, the integration lazily fetches and caches the cloud fault code lookup table and exposes `fault_code`, `description`, `reason`, and `solution` as `extra_state_attributes` (with zero extra cloud calls while no faults are active).
