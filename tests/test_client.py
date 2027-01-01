@@ -234,3 +234,35 @@ async def test_client_control_device_logs_command(
         for r in caplog.records
     )
     assert all("secret-did-123" not in r.message for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_client_request_error_400_and_429_do_not_trigger_auth_retry(
+    hass, device_api_client
+):
+    """HTTP 400/429 RequestError surfaces directly without refreshing tokens or retrying."""
+    from unittest.mock import AsyncMock
+    from vaillant_plus_cn_api import RequestError
+
+    device_api_client._api_client.refresh_token = AsyncMock()
+    device_api_client._api_client.login = AsyncMock()
+
+    rate_limit_err = RequestError("429 Too Many Requests (Retry-After: 30)")
+    device_api_client._api_client.get_unread_message_count = AsyncMock(
+        side_effect=rate_limit_err
+    )
+    with pytest.raises(RequestError, match="429"):
+        await device_api_client.async_get_unread_messages_info()
+    assert device_api_client._api_client.get_unread_message_count.await_count == 1
+    device_api_client._api_client.refresh_token.assert_not_awaited()
+    device_api_client._api_client.login.assert_not_awaited()
+
+    validation_err = RequestError("400 Bad Request")
+    device_api_client._api_client.control_device = AsyncMock(
+        side_effect=validation_err
+    )
+    with pytest.raises(RequestError, match="400"):
+        await device_api_client.control_device({"Heating_Enable": 1})
+    assert device_api_client._api_client.control_device.await_count == 1
+    device_api_client._api_client.refresh_token.assert_not_awaited()
+    device_api_client._api_client.login.assert_not_awaited()

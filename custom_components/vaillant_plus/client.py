@@ -332,24 +332,32 @@ class VaillantClient:
         ota_status: int | None = None
         release_notes: str | None = None
 
-        if self._device.mac:
+        wifi_version_attempted = bool(self._device.mac)
+        latest_version_attempted = bool(self._device.product_key)
+        wifi_version_ok = False
+        latest_version_ok = False
+        ota_status_ok = False
+
+        if wifi_version_attempted:
             try:
                 wifi_data = await self._call_with_auth_retry(
                     self._api_client.get_wifi_version, self._device.mac
                 )
+                wifi_version_ok = True
                 if isinstance(wifi_data, dict) and wifi_data.get("version"):
                     installed_version = str(wifi_data["version"])
                     self._sw_version = installed_version
             except VaillantError as err:
                 _LOGGER.debug("Failed to fetch Wi-Fi firmware version: %s", err)
 
-        if self._device.product_key:
+        if latest_version_attempted:
             try:
                 latest_data = await self._call_with_auth_retry(
                     self._api_client.get_latest_version,
                     self._device.product_key,
                     getattr(self._device, "sub_product_key", "") or "",
                 )
+                latest_version_ok = True
                 if isinstance(latest_data, dict) and latest_data.get("wifiSoftVersion"):
                     latest_version = str(latest_data["wifiSoftVersion"])
             except VaillantError as err:
@@ -359,6 +367,7 @@ class VaillantClient:
             status_data = await self._call_with_auth_retry(
                 self._api_client.get_ota_status, self._device_id
             )
+            ota_status_ok = True
             if isinstance(status_data, dict):
                 if status_data.get("status") is not None:
                     ota_status = status_data["status"]
@@ -374,6 +383,13 @@ class VaillantClient:
             "latest_version": latest_version,
             "ota_status": ota_status,
             "release_notes": release_notes,
+            "wifi_version_ok": wifi_version_ok,
+            "latest_version_ok": latest_version_ok,
+            "ota_status_ok": ota_status_ok,
+            "latest_check_complete": (
+                ota_status_ok
+                and (latest_version_ok or not latest_version_attempted)
+            ),
         }
 
     async def async_notify_ota(self) -> bool:
@@ -440,24 +456,46 @@ class VaillantClient:
             job_type,
         )
 
-    async def async_add_job(self, job: dict[str, Any]) -> Any:
-        """Create a cloud schedule job for this device."""
+    def _prepare_job_payload(self, job: dict[str, Any]) -> dict[str, Any]:
+        """Validate and normalize the target device MAC on a schedule payload."""
         if self._device is None:
             raise HomeAssistantError("Device is not connected")
+        device_mac = (self._device.mac or "").strip()
+        if not device_mac:
+            raise HomeAssistantError(
+                "Device MAC is unavailable for schedule operation"
+            )
+
         payload = dict(job)
-        if self._device.mac and "mac" not in payload:
-            payload["mac"] = self._device.mac
+        raw_mac = payload.get("mac")
+        if raw_mac is None or (isinstance(raw_mac, str) and not raw_mac.strip()):
+            payload["mac"] = device_mac
+            return payload
+
+        if not isinstance(raw_mac, str):
+            raise HomeAssistantError(
+                f"Schedule job MAC {raw_mac!r} does not match selected device MAC {device_mac!r}"
+            )
+
+        job_mac = raw_mac.strip()
+        if job_mac.lower() != device_mac.lower():
+            raise HomeAssistantError(
+                f"Schedule job MAC {job_mac!r} does not match selected device MAC {device_mac!r}"
+            )
+
+        payload["mac"] = device_mac
+        return payload
+
+    async def async_add_job(self, job: dict[str, Any]) -> Any:
+        """Create a cloud schedule job for this device."""
+        payload = self._prepare_job_payload(job)
         result = await self._call_with_auth_retry(self._api_client.add_job, payload)
         self.clear_cloud_cache("next_schedule")
         return result
 
     async def async_update_job(self, job: dict[str, Any]) -> None:
         """Update an existing cloud schedule job."""
-        if self._device is None:
-            raise HomeAssistantError("Device is not connected")
-        payload = dict(job)
-        if self._device.mac and "mac" not in payload:
-            payload["mac"] = self._device.mac
+        payload = self._prepare_job_payload(job)
         await self._call_with_auth_retry(self._api_client.update_job, payload)
         self.clear_cloud_cache("next_schedule")
 
@@ -513,13 +551,16 @@ class VaillantClient:
                     5,
                 )
                 for item in raw_records[:5]:
+                    read_flag = item.get("readFlag")
+                    if read_flag is None:
+                        read_flag = item.get("isRead")
                     records.append(
                         {
                             "id": item.get("id"),
                             "title": item.get("title") or item.get("msgTitle"),
                             "type": item.get("type") or item.get("msgType"),
                             "create_time": item.get("createTime") or item.get("ctime"),
-                            "read": item.get("readFlag") or item.get("isRead"),
+                            "read": read_flag,
                         }
                     )
             except VaillantError as err:

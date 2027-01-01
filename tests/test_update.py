@@ -144,3 +144,114 @@ async def test_update_entity_retries_auth_on_invalid_token(hass, device_api_clie
     assert entity.installed_version == "04020015"
     assert entity.latest_version == "04020015"
     device_api_client._api_client.login.assert_awaited_once()
+
+
+async def test_update_entity_preserves_state_on_failures_and_confirms_completion(
+    hass, device_api_client
+):
+    """Failed or partial OTA polls preserve last known upgrade state until completion is confirmed."""
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020010"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        return_value={"wifiSoftVersion": "04020012"}
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={
+            "status": 3,
+            "softVersion": "04020012",
+            "upgradeText": "Stability fixes",
+        }
+    )
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Stability fixes"
+    assert await entity.async_release_notes() == "Stability fixes"
+
+    # Total failure: all three cloud requests raise RequestError.
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        side_effect=RequestError("wifi timeout")
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        side_effect=RequestError("latest timeout")
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        side_effect=RequestError("status timeout")
+    )
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Stability fixes"
+    assert await entity.async_release_notes() == "Stability fixes"
+
+    # Total failure via mocked all-None info dict without explicit *_ok flags.
+    original_get_ota_info = device_api_client.async_get_ota_info
+    device_api_client.async_get_ota_info = AsyncMock(
+        return_value={
+            "installed_version": None,
+            "latest_version": None,
+            "ota_status": None,
+            "release_notes": None,
+        }
+    )
+    await entity.async_update()
+    device_api_client.async_get_ota_info = original_get_ota_info
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Stability fixes"
+
+    # Partial failure 1: wifi version succeeds, latest & ota_status fail.
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020010"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        side_effect=RequestError("latest failed")
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        side_effect=RequestError("status failed")
+    )
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Stability fixes"
+
+    # Partial failure 2: latest version fails, ota_status succeeds without softVersion.
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={"status": 3, "upgradeText": "Installing firmware"}
+    )
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Installing firmware"
+    assert await entity.async_release_notes() == "Installing firmware"
+
+    # Subsequent confirmed completion: all checks succeed with updated firmware & idle status.
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020012"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        return_value={"wifiSoftVersion": "04020012"}
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={"status": 0}
+    )
+    await entity.async_update()
+
+    assert entity.installed_version == "04020012"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is False
+    assert entity.release_summary is None
+    assert await entity.async_release_notes() is None

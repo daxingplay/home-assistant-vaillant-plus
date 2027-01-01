@@ -116,10 +116,23 @@ class VaillantUpdateEntity(VaillantEntity, UpdateEntity):
             _LOGGER.debug("Failed to refresh OTA firmware status: %s", err)
             return
 
+        if not info:
+            return
+
         installed = info.get("installed_version")
         latest = info.get("latest_version")
         ota_status = info.get("ota_status")
         upgrade_text = info.get("release_notes")
+
+        if "ota_status_ok" in info:
+            ota_status_ok = bool(info["ota_status_ok"])
+        else:
+            ota_status_ok = ota_status is not None or upgrade_text is not None
+
+        if "latest_check_complete" in info:
+            latest_check_complete = bool(info["latest_check_complete"])
+        else:
+            latest_check_complete = latest is not None or ota_status_ok
 
         if installed is not None:
             self._attr_installed_version = str(installed)
@@ -128,17 +141,24 @@ class VaillantUpdateEntity(VaillantEntity, UpdateEntity):
             self._attr_latest_version = str(latest)
         elif latest and _is_newer_version(self._attr_installed_version, str(latest)):
             self._attr_latest_version = str(latest)
-        elif self._attr_installed_version is not None:
+        elif self._attr_installed_version is not None and (
+            latest_check_complete
+            or self._attr_latest_version is None
+            or not _is_newer_version(
+                self._attr_installed_version, self._attr_latest_version
+            )
+        ):
             self._attr_latest_version = self._attr_installed_version
 
-        self._attr_in_progress = ota_status == OTA_STATUS_UPGRADING
+        if ota_status_ok:
+            self._attr_in_progress = ota_status == OTA_STATUS_UPGRADING
 
-        if isinstance(upgrade_text, str) and upgrade_text.strip():
-            self._release_notes_text = upgrade_text.strip()
-            self._attr_release_summary = self._release_notes_text[:255]
-        else:
-            self._release_notes_text = None
-            self._attr_release_summary = None
+            if isinstance(upgrade_text, str) and upgrade_text.strip():
+                self._release_notes_text = upgrade_text.strip()
+                self._attr_release_summary = self._release_notes_text[:255]
+            else:
+                self._release_notes_text = None
+                self._attr_release_summary = None
 
     async def async_release_notes(self) -> str | None:
         """Return full firmware release notes when available."""
