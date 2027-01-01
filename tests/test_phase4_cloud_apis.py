@@ -332,3 +332,159 @@ async def test_domain_services_schedules_and_alias(hass, device_api_client):
             {"alias": "   "},
             blocking=True,
         )
+
+
+async def test_unread_messages_preserves_explicit_unread_flags_and_fallback(
+    hass, device_api_client
+):
+    """Explicit false/0/true readFlag values are preserved; isRead is used only when readFlag is absent/None."""
+    entry = await _init_entry(hass, device_api_client)
+    sensors = []
+    await async_setup_sensor(hass, entry, sensors.extend)
+    await _connect(hass, device_api_client, {"Heating_Enable": 1})
+
+    unread = next(s for s in sensors if isinstance(s, VaillantUnreadMessagesSensor))
+
+    device_api_client._api_client.get_unread_message_count = AsyncMock(return_value=5)
+    device_api_client._api_client.get_message_list = AsyncMock(
+        return_value=[
+            {"id": 1, "title": "False flag", "readFlag": False},
+            {"id": 2, "title": "Zero flag", "readFlag": 0},
+            {"id": 3, "title": "False beats isRead", "readFlag": False, "isRead": True},
+            {"id": 4, "title": "True beats isRead", "readFlag": True, "isRead": False},
+            {"id": 5, "title": "Null falls back", "readFlag": None, "isRead": 0},
+        ]
+    )
+    await unread.async_update()
+
+    assert unread.native_value == 5
+    recent = unread.extra_state_attributes["recent_messages"]
+    assert recent[0]["read"] is False
+    assert recent[1]["read"] == 0 and recent[1]["read"] is not False
+    assert recent[2]["read"] is False
+    assert recent[3]["read"] is True
+    assert recent[4]["read"] == 0 and recent[4]["read"] is not False
+
+    # Absent readFlag falls back to isRead (including False, 0, and True).
+    device_api_client.clear_cloud_cache("messages")
+    device_api_client._api_client.get_message_list = AsyncMock(
+        return_value=[
+            {"id": 6, "title": "isRead false", "isRead": False},
+            {"id": 7, "title": "isRead zero", "isRead": 0},
+            {"id": 8, "title": "isRead true", "isRead": True},
+            {"id": 9, "title": "neither"},
+        ]
+    )
+    await unread.async_update()
+
+    assert unread.native_value == 5
+    recent = unread.extra_state_attributes["recent_messages"]
+    assert recent[0]["read"] is False
+    assert recent[1]["read"] == 0 and recent[1]["read"] is not False
+    assert recent[2]["read"] is True
+    assert recent[3]["read"] is None
+
+
+async def test_schedule_add_and_update_validate_target_device_mac(
+    hass, device_api_client
+):
+    """add_schedule and update_schedule fill missing MAC, accept matching MAC, and reject conflicts."""
+    await _init_entry(hass, device_api_client)
+    await async_register_services(hass)
+
+    device_api_client._api_client.add_job = AsyncMock(return_value={"id": 301})
+    device_api_client._api_client.update_job = AsyncMock(return_value=None)
+
+    # 1. Missing/empty/None MAC fills the selected device MAC ("mac2").
+    for omitted in (
+        {"type": "CH", "time": "06:00"},
+        {"type": "CH", "time": "06:00", "mac": None},
+        {"type": "CH", "time": "06:00", "mac": "   "},
+    ):
+        device_api_client._api_client.add_job.reset_mock()
+        device_api_client._api_client.update_job.reset_mock()
+
+        await hass.services.async_call(
+            DOMAIN, SERVICE_ADD_SCHEDULE, {"job": omitted}, blocking=True
+        )
+        device_api_client._api_client.add_job.assert_awaited_once_with(
+            {"type": "CH", "time": "06:00", "mac": "mac2"}
+        )
+
+        await hass.services.async_call(
+            DOMAIN, SERVICE_UPDATE_SCHEDULE, {"job": omitted}, blocking=True
+        )
+        device_api_client._api_client.update_job.assert_awaited_once_with(
+            {"type": "CH", "time": "06:00", "mac": "mac2"}
+        )
+
+    # 2. Matching MAC (exact or case/whitespace variant) is accepted and normalized.
+    for matching in ("mac2", " MAC2 "):
+        device_api_client._api_client.add_job.reset_mock()
+        device_api_client._api_client.update_job.reset_mock()
+
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_SCHEDULE,
+            {"job": {"type": "CH", "mac": matching}},
+            blocking=True,
+        )
+        device_api_client._api_client.add_job.assert_awaited_once_with(
+            {"type": "CH", "mac": "mac2"}
+        )
+
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_SCHEDULE,
+            {"job": {"id": 301, "type": "CH", "mac": matching}},
+            blocking=True,
+        )
+        device_api_client._api_client.update_job.assert_awaited_once_with(
+            {"id": 301, "type": "CH", "mac": "mac2"}
+        )
+
+    # 3. Conflicting MAC is rejected before sending and preserves next_schedule cache.
+    device_api_client._api_client.add_job.reset_mock()
+    device_api_client._api_client.update_job.reset_mock()
+    device_api_client._set_cached("next_schedule", {"time": "18:00"})
+
+    with pytest.raises(HomeAssistantError, match="does not match"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_SCHEDULE,
+            {"job": {"type": "CH", "mac": "other-mac"}},
+            blocking=True,
+        )
+    with pytest.raises(HomeAssistantError, match="does not match"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_SCHEDULE,
+            {"job": {"id": 301, "type": "CH", "mac": "other-mac"}},
+            blocking=True,
+        )
+
+    device_api_client._api_client.add_job.assert_not_awaited()
+    device_api_client._api_client.update_job.assert_not_awaited()
+    assert device_api_client._get_cached("next_schedule", 900.0) == (
+        True,
+        {"time": "18:00"},
+    )
+
+    # 4. Selected device without a usable MAC is rejected for both services.
+    device_api_client._device.mac = ""
+    with pytest.raises(HomeAssistantError, match="MAC is unavailable"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_ADD_SCHEDULE,
+            {"job": {"type": "CH"}},
+            blocking=True,
+        )
+    with pytest.raises(HomeAssistantError, match="MAC is unavailable"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_UPDATE_SCHEDULE,
+            {"job": {"id": 301, "type": "CH"}},
+            blocking=True,
+        )
+    device_api_client._api_client.add_job.assert_not_awaited()
+    device_api_client._api_client.update_job.assert_not_awaited()
