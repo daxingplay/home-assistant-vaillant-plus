@@ -343,10 +343,10 @@ class VaillantClient:
                 wifi_data = await self._call_with_auth_retry(
                     self._api_client.get_wifi_version, self._device.mac
                 )
-                wifi_version_ok = True
                 if isinstance(wifi_data, dict) and wifi_data.get("version"):
                     installed_version = str(wifi_data["version"])
                     self._sw_version = installed_version
+                    wifi_version_ok = True
             except VaillantError as err:
                 _LOGGER.debug("Failed to fetch Wi-Fi firmware version: %s", err)
 
@@ -357,9 +357,9 @@ class VaillantClient:
                     self._device.product_key,
                     getattr(self._device, "sub_product_key", "") or "",
                 )
-                latest_version_ok = True
                 if isinstance(latest_data, dict) and latest_data.get("wifiSoftVersion"):
                     latest_version = str(latest_data["wifiSoftVersion"])
+                    latest_version_ok = True
             except VaillantError as err:
                 _LOGGER.debug("Failed to fetch latest firmware version: %s", err)
 
@@ -367,10 +367,10 @@ class VaillantClient:
             status_data = await self._call_with_auth_retry(
                 self._api_client.get_ota_status, self._device_id
             )
-            ota_status_ok = True
             if isinstance(status_data, dict):
                 if status_data.get("status") is not None:
                     ota_status = status_data["status"]
+                    ota_status_ok = True
                 if status_data.get("softVersion"):
                     latest_version = str(status_data["softVersion"])
                 if status_data.get("upgradeText"):

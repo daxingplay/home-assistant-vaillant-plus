@@ -232,3 +232,49 @@ async def test_switch_split_frames_ngb_then_legacy_skips_legacy(
     ngb.update_from_latest_data(device_api_client.device_attrs)
     assert ngb.available is True
     assert ngb.is_on is False
+
+
+async def test_switch_split_frames_both_before_legacy_finishes_registration(
+    hass, device_api_client
+):
+    """If NGB arrives while the legacy switch is still queued (hass is None), cleanup runs on attachment."""
+    added = await _setup(hass, device_api_client)
+
+    # Frame 1: legacy switch is queued via async_add_entities, but not yet attached (hass is None).
+    await _connect(hass, device_api_client, {"Weather_compensation": 1})
+    legacy = added[0]
+    assert legacy.hass is None
+
+    # Frame 2: NGB arrives before the platform finishes registering the legacy entity.
+    partial = {"ngb:CH_weather_compensation": 0}
+    device_api_client._device_attrs.update(partial)
+    async_dispatcher_send(hass, EVT_DEVICE_UPDATED.format("1"), dict(partial))
+    await hass.async_block_till_done()
+
+    assert [entity.entity_description.key for entity in added] == [
+        "Weather_compensation",
+        "ngb:CH_weather_compensation",
+    ]
+    assert legacy.available is False
+
+    # Now the platform finishes attaching the queued legacy entity.
+    registry = er.async_get(hass)
+    reg_entry = registry.async_get_or_create(
+        "switch", DOMAIN, legacy.unique_id, suggested_object_id="weather_compensation"
+    )
+    legacy.hass = hass
+    legacy.entity_id = reg_entry.entity_id
+    legacy.platform = MagicMock()
+    legacy.async_remove = AsyncMock()
+
+    await legacy.async_added_to_hass()
+    await hass.async_block_till_done()
+
+    # Deferred cleanup removes the duplicate legacy entity and its registry entry.
+    legacy.async_remove.assert_awaited_once_with(force_remove=True)
+    assert registry.async_get(reg_entry.entity_id) is None
+
+    ngb = added[1]
+    ngb.update_from_latest_data(device_api_client.device_attrs)
+    assert ngb.available is True
+    assert ngb.is_on is False

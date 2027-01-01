@@ -255,3 +255,59 @@ async def test_update_entity_preserves_state_on_failures_and_confirms_completion
     assert entity.in_progress is False
     assert entity.release_summary is None
     assert await entity.async_release_notes() is None
+
+
+async def test_update_entity_empty_api_dicts_preserve_upgrade_until_confirmed_completion(
+    hass, device_api_client
+):
+    """Empty {} responses from the three OTA API methods do not clear an active upgrade."""
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020010"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(
+        return_value={"wifiSoftVersion": "04020012"}
+    )
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={
+            "status": 3,
+            "softVersion": "04020012",
+            "upgradeText": "Release notes for 04020012",
+        }
+    )
+
+    entity = VaillantUpdateEntity(device_api_client, UPDATE_DESCRIPTIONS[0])
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Release notes for 04020012"
+    assert await entity.async_release_notes() == "Release notes for 04020012"
+
+    # Next poll: all three underlying API methods return empty dicts (missing cloud data).
+    device_api_client._api_client.get_wifi_version = AsyncMock(return_value={})
+    device_api_client._api_client.get_latest_version = AsyncMock(return_value={})
+    device_api_client._api_client.get_ota_status = AsyncMock(return_value={})
+    await entity.async_update()
+
+    assert entity.installed_version == "04020010"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is True
+    assert entity.release_summary == "Release notes for 04020012"
+    assert await entity.async_release_notes() == "Release notes for 04020012"
+
+    # Valid idle status + updated installed version still clears the upgrade cleanly.
+    device_api_client._api_client.get_wifi_version = AsyncMock(
+        return_value={"version": "04020012"}
+    )
+    device_api_client._api_client.get_latest_version = AsyncMock(return_value={})
+    device_api_client._api_client.get_ota_status = AsyncMock(
+        return_value={"status": 0}
+    )
+    await entity.async_update()
+
+    assert entity.installed_version == "04020012"
+    assert entity.latest_version == "04020012"
+    assert entity.in_progress is False
+    assert entity.release_summary is None
+    assert await entity.async_release_notes() is None

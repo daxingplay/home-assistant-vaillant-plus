@@ -119,13 +119,6 @@ async def async_setup_entry(
             if excluded and excluded in device_attrs:
                 existing.mark_superseded()
                 created_entities.pop(key, None)
-                if existing.hass is not None:
-                    if existing.platform is not None:
-                        hass.async_create_task(
-                            _async_remove_superseded(hass, existing)
-                        )
-                    else:
-                        existing.async_write_ha_state()
 
         new_entities: list[VaillantSwitchEntity] = []
         for description in SWITCH_DESCRIPTIONS:
@@ -166,6 +159,8 @@ class VaillantSwitchEntity(VaillantEntity, SwitchEntity):
         super().__init__(client)
         self.entity_description = description
         self._attr_is_on: bool | None = None
+        self._superseded = False
+        self._removal_scheduled = False
 
     @property
     def unique_id(self) -> str | None:
@@ -174,13 +169,35 @@ class VaillantSwitchEntity(VaillantEntity, SwitchEntity):
 
     def _is_superseded(self) -> bool:
         """Return True if a preferred attribute supersedes this switch."""
+        if self._superseded:
+            return True
         excluded = self.entity_description.excluded_if_present
         return bool(excluded and excluded in self.device_attrs)
 
     @callback
+    def _schedule_superseded_cleanup(self) -> None:
+        """Remove this superseded entity once attached to Home Assistant."""
+        if self._removal_scheduled or self.hass is None:
+            return
+        if self.platform is not None:
+            self._removal_scheduled = True
+            self.hass.async_create_task(_async_remove_superseded(self.hass, self))
+        elif self.entity_id is not None:
+            self.async_write_ha_state()
+
+    @callback
     def mark_superseded(self) -> None:
-        """Mark this entity unavailable because a preferred control arrived."""
+        """Mark this entity superseded and clean up now or once attached."""
+        self._superseded = True
         self._attr_available = False
+        self._schedule_superseded_cleanup()
+
+    async def async_added_to_hass(self) -> None:
+        """Register callbacks, or clean up immediately if superseded while queued."""
+        await super().async_added_to_hass()
+        if self._is_superseded():
+            self._attr_available = False
+            self._schedule_superseded_cleanup()
 
     @property
     def available(self) -> bool:
