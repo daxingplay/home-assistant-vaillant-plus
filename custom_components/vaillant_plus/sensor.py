@@ -842,63 +842,71 @@ async def async_setup_entry(
                 added_entities.append(description.key)
 
         device = client.device
-        device_type = resolve_device_type(device)
-
-        has_gas_stats = device_type in _SCHEDULE_DEVICE_TYPES and (
-            any(attr.startswith("gas_") for attr in device_attrs)
-            or (
+        has_device_identity = isinstance(
+            getattr(device, "id", None), str
+        ) and isinstance(getattr(device, "product_key", None), str)
+        if has_device_identity:
+            device_type = resolve_device_type(device)
+            device_mac = getattr(device, "mac", None)
+            has_mac = isinstance(device_mac, str) and bool(device_mac)
+            location_id = getattr(device, "location_id", None)
+            has_location_id = isinstance(location_id, str) and bool(location_id)
+            has_emf = (
                 callable(getattr(device, "has_capability", None))
-                and device.has_capability("emf")
+                and device.has_capability("emf") is True
             )
-        )
-        if has_gas_stats:
-            for key, (period, detail_field, chart_field) in _CLOUD_GAS_SENSORS.items():
-                if key not in added_entities:
-                    new_entities.append(
-                        VaillantGasStatisticsSensor(
-                            client,
-                            _SENSOR_DESCRIPTION_BY_KEY[key],
-                            period=period,
-                            detail_field=detail_field,
-                            chart_field=chart_field,
+
+            has_gas_stats = device_type in _SCHEDULE_DEVICE_TYPES and (
+                any(attr.startswith("gas_") for attr in device_attrs) or has_emf
+            )
+            if has_gas_stats:
+                for key, (period, detail_field, chart_field) in _CLOUD_GAS_SENSORS.items():
+                    if key not in added_entities:
+                        new_entities.append(
+                            VaillantGasStatisticsSensor(
+                                client,
+                                _SENSOR_DESCRIPTION_BY_KEY[key],
+                                period=period,
+                                detail_field=detail_field,
+                                chart_field=chart_field,
+                            )
                         )
+                        added_entities.append(key)
+
+            if (
+                device_type in _SCHEDULE_DEVICE_TYPES
+                and has_mac
+                and "cloud_next_schedule" not in added_entities
+            ):
+                new_entities.append(
+                    VaillantNextScheduleSensor(
+                        client, _SENSOR_DESCRIPTION_BY_KEY["cloud_next_schedule"]
                     )
-                    added_entities.append(key)
-
-        if (
-            device_type in _SCHEDULE_DEVICE_TYPES
-            and getattr(device, "mac", "")
-            and "cloud_next_schedule" not in added_entities
-        ):
-            new_entities.append(
-                VaillantNextScheduleSensor(
-                    client, _SENSOR_DESCRIPTION_BY_KEY["cloud_next_schedule"]
                 )
-            )
-            added_entities.append("cloud_next_schedule")
+                added_entities.append("cloud_next_schedule")
 
-        if (
-            getattr(device, "is_manager", False)
-            and "cloud_unread_messages" not in added_entities
-        ):
-            new_entities.append(
-                VaillantUnreadMessagesSensor(
-                    client, _SENSOR_DESCRIPTION_BY_KEY["cloud_unread_messages"]
+            if (
+                getattr(device, "is_manager", False) is True
+                and "cloud_unread_messages" not in added_entities
+            ):
+                new_entities.append(
+                    VaillantUnreadMessagesSensor(
+                        client, _SENSOR_DESCRIPTION_BY_KEY["cloud_unread_messages"]
+                    )
                 )
-            )
-            added_entities.append("cloud_unread_messages")
+                added_entities.append("cloud_unread_messages")
 
-        if getattr(device, "location_id", ""):
-            for key, field_name in _CLOUD_WEATHER_SENSORS.items():
-                if key not in added_entities:
-                    new_entities.append(
-                        VaillantOutdoorWeatherSensor(
-                            client,
-                            _SENSOR_DESCRIPTION_BY_KEY[key],
-                            field_name=field_name,
+            if has_location_id:
+                for key, field_name in _CLOUD_WEATHER_SENSORS.items():
+                    if key not in added_entities:
+                        new_entities.append(
+                            VaillantOutdoorWeatherSensor(
+                                client,
+                                _SENSOR_DESCRIPTION_BY_KEY[key],
+                                field_name=field_name,
+                            )
                         )
-                    )
-                    added_entities.append(key)
+                        added_entities.append(key)
 
         if len(new_entities) > 0:
             async_add_entities(new_entities)
